@@ -26,9 +26,17 @@ Event Horizon is my Arch Linux rice for Hyprland: a custom Waybar for
 workspaces and status, and an expandable **Quickshell island** at the top of
 the screen.
 
+The whole desktop is black, white and shades of grey over frosted glass: the
+island, Waybar, the taskbar and the settings app all follow the same palette.
+
 The island sits as a small clock pill. Hover and it opens into a launcher,
 music player, Wi-Fi manager, system monitor and more. When you are done it
 shrinks back to the pill. Notifications show up there too.
+
+A minimal **taskbar** at the bottom lists open windows. It can be hidden from
+the island and switched off entirely in settings. A **settings app** built in
+Quickshell handles appearance, wallpapers, keybindings, startup apps and the
+bar.
 
 ## The island
 
@@ -42,11 +50,47 @@ it from Hyprland keybindings through Quickshell IPC.
 | **Wi-Fi** | List networks, rescan, connect, and toggle the radio. |
 | **Bluetooth** | Adapter status, connected devices, and a power toggle. |
 | **Battery** | Charge level, time remaining, power draw and energy in Wh. |
+| **Brightness** | Screen brightness slider, quick levels, and +/− 10% controls. |
 | **Volume** | Output volume slider, speaker mute and microphone mute. |
 | **Timer** | Set a countdown, then pause, resume, restart or stop it. |
 | **System** | Live CPU and memory graphs. |
+| **Displays** | Choose the left and right screens and the main display; unplugging the external display returns the island and layout to the laptop screen. |
 | **Weather** | Current conditions and a five-day forecast from Open-Meteo. |
 | **Record** | One-click screen recording to MP4 in your Videos folder. |
+
+## Taskbar
+
+A small frosted pill at the bottom of the screen, with one icon per open
+window. Click to focus, middle-click to close. It stays out of the way of the
+island and can be toggled from the button in the island's top-left corner or
+switched off for good under **Settings → Bar & island**.
+
+<p align="center">
+  <img src="assets/screenshots/taskbar.png" alt="Minimal taskbar with app icons" width="100%">
+</p>
+
+## Settings
+
+The settings app is part of the same Quickshell setup. Its pages cover
+appearance (gaps, borders, rounding, blur, opacity), wallpapers with live
+previews, the bar and taskbar switch, a searchable list of every Hyprland
+keybinding, startup apps, system information and the About page.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/settings-home.png" alt="Settings home"><br><sub><b>Home</b> · quick access to every page</sub></td>
+    <td width="50%"><img src="assets/screenshots/settings-bar.png" alt="Bar and island settings"><br><sub><b>Bar & island</b> · taskbar switch and service restarts</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/settings-appearance.png" alt="Appearance settings"><br><sub><b>Appearance</b> · gaps, borders, blur, opacity</sub></td>
+    <td width="50%"><img src="assets/screenshots/settings-wallpaper.png" alt="Wallpaper settings"><br><sub><b>Wallpaper</b> · previews and one-click apply</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/settings-keyboard.png" alt="Keyboard settings"><br><sub><b>Keyboard</b> · every Hyprland keybinding, searchable</sub></td>
+    <td width="50%"><img src="assets/screenshots/settings-system.png" alt="System settings"><br><sub><b>System</b> · device and session details</sub></td>
+  </tr>
+</table>
+
 
 ## Gallery
 
@@ -73,7 +117,12 @@ it from Hyprland keybindings through Quickshell IPC.
     <td width="50%"><img src="assets/screenshots/weather.png" alt="Weather panel"><br><sub><b>Weather</b> · five-day forecast</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="assets/screenshots/recording.png" alt="Recording panel" width="50%"><br><sub><b>Record</b> · live recording indicator in the island header</sub></td>
+    <td width="50%"><img src="assets/screenshots/brightness.png" alt="Brightness panel"><br><sub><b>Brightness</b> · slider, quick levels and steps</sub></td>
+    <td width="50%"><img src="assets/screenshots/displays.png" alt="Displays panel"><br><sub><b>Displays</b> · choose the main screen</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/record.png" alt="Record panel"><br><sub><b>Record</b> · one-click screen capture</sub></td>
+    <td width="50%"><img src="assets/screenshots/notifications.png" alt="Notification in the island"><br><sub><b>Notifications</b> · quiet, in the pill</sub></td>
   </tr>
 </table>
 
@@ -92,7 +141,8 @@ it from Hyprland keybindings through Quickshell IPC.
 - Arch Linux with Hyprland
 - Quickshell and PipeWire
 - NetworkManager and UPower
-- `curl`, `power-profiles-daemon`, `wf-recorder`, `libnotify`
+- `curl`, `power-profiles-daemon`, `wf-recorder`, `libnotify`,
+  `brightnessctl`
 
 The installer offers to install anything missing with `pacman`.
 
@@ -113,6 +163,13 @@ The script will:
 Existing island config and Hyprland startup files are backed up with a
 timestamp before anything is changed.
 
+The settings app is not installed by the script. To try it, copy
+`quickshell/settings/` to `~/.config/quickshell/settings/` and run:
+
+```bash
+quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings/shell.qml"
+```
+
 Log out and back in, or start it right away:
 
 ```bash
@@ -122,21 +179,34 @@ quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/i
 ## Keybindings
 
 The island can be controlled from Hyprland binds via Quickshell IPC, for
-example to open the launcher, show notifications, or control audio. These
-commands work in a terminal and can also be added to `hyprland.conf`:
+example to open the launcher, show notifications, control audio or brightness,
+or hide the taskbar. These commands work in a terminal and can also be added
+to `hyprland.lua`:
 
 ```bash
 ISLAND="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/island"
 quickshell --path "$ISLAND" ipc call island openLauncher
+quickshell --path "$ISLAND" ipc call island openPage Brightness
 quickshell --path "$ISLAND" ipc call island toggleNotifications
 quickshell --path "$ISLAND" ipc call island toggleMute
 quickshell --path "$ISLAND" ipc call island volumeDown
 quickshell --path "$ISLAND" ipc call island volumeUp
+quickshell --path "$ISLAND" ipc call island brightnessDown
+quickshell --path "$ISLAND" ipc call island brightnessUp
+quickshell --path "$ISLAND" ipc call island toggleTaskbar
 ```
+
+`openPage` accepts any panel name (`Launcher`, `Music`, `Wi-Fi`, `Bluetooth`,
+`Battery`, `Brightness`, `Volume`, `Timer`, `System`, `Weather`, `Record`,
+`Displays`).
 
 ## Notes
 
 - **Weather** location is estimated from your IP address.
+- The **brightness** panel needs `brightnessctl` and write access to
+  `/sys/class/backlight`.
+- The **taskbar** lists windows through Quickshell's Hyprland integration; it
+  is on by default and can be switched off in settings.
 - Wi-Fi, weather, power profiles, notifications, audio and recording each
   need their service or device to be present.
 - The AI chat feature has been removed.
@@ -146,6 +216,7 @@ quickshell --path "$ISLAND" ipc call island volumeUp
 | Path | Contents |
 |---|---|
 | `quickshell/island/shell.qml` | The island UI and behavior |
+| `quickshell/settings/` | The Quickshell settings app and its backend |
 | `install-dynamic-island.sh` | Arch installer for the island and Hyprland startup |
 | `hypr/` | Hyprland settings and scripts |
 | `waybar/` | Waybar modules and styling |
