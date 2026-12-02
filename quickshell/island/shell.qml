@@ -6,6 +6,7 @@ import Quickshell.Networking
 import Quickshell.Bluetooth
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 import QtQuick
 import QtCore
@@ -13,12 +14,73 @@ import QtQuick.Controls
 
 ShellRoot {
     id: root
+    property string mainScreenName: Quickshell.screens.length > 0 ? Quickshell.screens[0].name : ""
+    property var knownMonitorNames: []
+
+    function syncConnectedDisplays(raw) {
+        try {
+            const outputs = JSON.parse(raw).filter(output => !output.disabled)
+            const names = outputs.map(output => output.name)
+            if (names.length === 0) return
+
+            const internal = outputs.find(output => /^(eDP|LVDS|DSI)/i.test(output.name))
+            if (knownMonitorNames.length === 0) {
+                knownMonitorNames = names
+                const focused = outputs.find(output => output.focused)
+                if (focused) mainScreenName = focused.name
+                return
+            }
+
+            if (knownMonitorNames.length > 1 && outputs.length === 1 && internal) {
+                mainScreenName = internal.name
+                laptopDisplayRestore.command = ["sh", "-c",
+                    'hyprctl keyword monitor "$1,preferred,auto,auto" && '
+                    + 'hyprctl dispatch focusmonitor "$1" && hyprctl dispatch workspace 1',
+                    "restore-laptop-display", internal.name]
+                laptopDisplayRestore.running = true
+            } else if (!names.includes(mainScreenName)) {
+                const fallback = internal || outputs[0]
+                mainScreenName = fallback.name
+            }
+
+            knownMonitorNames = names
+        } catch (error) {
+            console.warn("Could not update connected displays:", error)
+        }
+    }
+
+    Process {
+        id: mainScreenQuery
+        command: ["hyprctl", "monitors", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: root.syncConnectedDisplays(text)
+        }
+        Component.onCompleted: running = true
+    }
+
+    Timer {
+        id: monitorRefreshTimer
+        interval: 300
+        onTriggered: mainScreenQuery.running = true
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { monitorRefreshTimer.restart() }
+    }
+
+    Process { id: laptopDisplayRestore }
 
     IpcHandler {
         target: "island"
         function toggleMute(): void { win.keyboardMute() }
         function volumeDown(): void { win.keyboardVolume(-0.05) }
         function volumeUp(): void { win.keyboardVolume(0.05) }
+        function brightnessDown(): void { win.nudgeBrightness(-10) }
+        function brightnessUp(): void { win.nudgeBrightness(10) }
+        function toggleTaskbar(): void { win.toggleTaskbar() }
+        function openPage(name: string): void { win.openPage(name) }
+        function close(): void { win.closeIsland() }
         function openLauncher(): void { win.toggleLauncher() }
         function toggleNotifications(): void { win.showLastNotification() }
     }
@@ -33,13 +95,14 @@ ShellRoot {
 
     PanelWindow {
         id: win
+        screen: Quickshell.screens.find(output => output.name === root.mainScreenName) ?? Quickshell.screens[0]
 
         readonly property int pillHeight: 32
-        readonly property color surface: Qt.rgba(30 / 255, 30 / 255, 46 / 255, 0.68)
-        readonly property color raised: Qt.rgba(49 / 255, 50 / 255, 68 / 255, 0.58)
-        readonly property color foreground: "#cdd6f4"
-        readonly property color muted: "#a6adc8"
-        readonly property color accent: "#89b4fa"
+        readonly property color surface: Qt.rgba(8 / 255, 8 / 255, 9 / 255, 0.52)
+        readonly property color raised: Qt.rgba(38 / 255, 38 / 255, 40 / 255, 0.50)
+        readonly property color foreground: "#f2f2f2"
+        readonly property color muted: "#b0b0b0"
+        readonly property color accent: "#dedede"
 
         anchors.top: true
         anchors.left: true
@@ -47,7 +110,7 @@ ShellRoot {
         margins.top: 5
         WlrLayershell.layer: WlrLayer.Overlay
         implicitHeight: notificationVisible ? 124
-            : expanded ? (page === "Launcher" ? 442 : page === "Wi-Fi" ? 390 : page === "Weather" ? 306 : 250) : pillHeight
+            : expanded ? (page === "Launcher" ? 442 : page === "Wi-Fi" ? 390 : page === "Bluetooth" ? 372 : page === "Brightness" ? 300 : page === "Volume" ? 342 : page === "Displays" ? 320 : page === "Weather" ? 306 : 250) : pillHeight
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         mask: Region { item: island }
@@ -56,6 +119,12 @@ ShellRoot {
 
         property bool expanded: false
         property string page: "Music"
+        property var displayOutputs: []
+        property bool displaySetupAsked: false
+        property string displayLeftName: ""
+        property string displayMainName: ""
+        property string displayStatus: ""
+        property bool displayBusy: false
         property string launcherQuery: ""
         property var launcherHistory: []
         readonly property var launcherApplications: Array.from(DesktopEntries.applications.values)
@@ -79,6 +148,10 @@ ShellRoot {
             })
         }
         readonly property var battery: UPower.displayDevice
+        property int brightnessPercent: 0
+        property bool brightnessKnown: false
+        property bool taskbarEnabled: true
+        property bool taskbarVisible: true
         property bool lowBatteryProfileActive: false
         property bool profileCheckPending: false
         property bool profileCheckForRestore: false
@@ -112,6 +185,16 @@ ShellRoot {
         property int notificationTimeout: 6500
         readonly property var sink: Pipewire.defaultAudioSink
         readonly property var source: Pipewire.defaultAudioSource
+        readonly property var audioSinks: {
+            const current = Pipewire.defaultAudioSink
+            return Pipewire.nodes.values.filter(node => node.isSink && !node.isStream).slice().sort((a, b) => {
+                const aBluetooth = String(a.properties["node.name"] || "").startsWith("bluez_")
+                const bBluetooth = String(b.properties["node.name"] || "").startsWith("bluez_")
+                return Number(b === current) - Number(a === current)
+                    || Number(bBluetooth) - Number(aBluetooth)
+                    || String(a.description || a.name).localeCompare(String(b.description || b.name))
+            })
+        }
         PwObjectTracker {
             objects: [win.sink, win.source].concat(Pipewire.nodes.values, Pipewire.links.values)
         }
@@ -128,8 +211,12 @@ ShellRoot {
             : []
         readonly property var ethernetDevice: Networking.devices.values.find(d => d.type === DeviceType.Ethernet) ?? null
         readonly property var adapter: Bluetooth.defaultAdapter
-        readonly property var connectedBluetooth: adapter && adapter.devices
-            ? adapter.devices.values.filter(d => d.connected) : []
+        readonly property var bluetoothDevices: adapter && adapter.devices
+            ? adapter.devices.values.slice().sort((a, b) =>
+                Number(b.connected) - Number(a.connected) ||
+                Number(b.paired) - Number(a.paired) ||
+                String(a.name || a.address).localeCompare(String(b.name || b.address)))
+            : []
         property real weatherLatitude: NaN
         property real weatherLongitude: NaN
         property real weatherTemperature: 0
@@ -210,9 +297,9 @@ ShellRoot {
             if (!battery || !battery.ready || !battery.isLaptopBattery) return "#ffffff"
             if (battery.state === UPowerDeviceState.Charging
                     || battery.state === UPowerDeviceState.PendingCharge
-                    || battery.state === UPowerDeviceState.FullyCharged) return "#a6e3a1"
+                    || battery.state === UPowerDeviceState.FullyCharged) return "#d9d9d9"
             if (battery.percentage <= 0.10) return "#f38ba8"
-            if (batteryLowMode()) return "#f9e2af"
+            if (batteryLowMode()) return "#c2c2c2"
             return "#ffffff"
         }
 
@@ -440,10 +527,16 @@ ShellRoot {
             Qt.callLater(() => launcherSearch.forceActiveFocus())
         }
 
-        onPageChanged: if (page === "Launcher" && expanded)
-            Qt.callLater(() => launcherSearch.forceActiveFocus())
-        onExpandedChanged: if (expanded && page === "Launcher")
-            Qt.callLater(() => launcherSearch.forceActiveFocus())
+        onPageChanged: {
+            if (page === "Brightness") refreshBrightness()
+            if (page === "Launcher" && expanded)
+                Qt.callLater(() => launcherSearch.forceActiveFocus())
+        }
+        onExpandedChanged: {
+            if (expanded) refreshBrightness()
+            if (expanded && page === "Launcher")
+                Qt.callLater(() => launcherSearch.forceActiveFocus())
+        }
 
         function toggleOutputMute() {
             if (!sink || !sink.ready) return
@@ -475,6 +568,60 @@ ShellRoot {
             showVolumePeek()
         }
 
+        function refreshBrightness() {
+            if (!brightnessQuery.running)
+                brightnessQuery.running = true
+        }
+
+        function applyBrightness(value) {
+            const next = Math.max(1, Math.min(100, Math.round(value)))
+            brightnessPercent = next
+            brightnessKnown = true
+            brightnessSet.target = next
+            brightnessDebounce.restart()
+        }
+
+        function commitBrightness() {
+            brightnessDebounce.stop()
+            brightnessSet.target = brightnessPercent
+            brightnessSet.running = true
+        }
+
+        function nudgeBrightness(delta) {
+            applyBrightness(brightnessPercent + delta)
+            commitBrightness()
+            showBrightnessPeek()
+        }
+
+        function showBrightnessPeek() {
+            page = "Brightness"
+            expanded = true
+            closeTimer.stop()
+            volumePeekTimer.restart()
+        }
+
+        function toggleBrightnessBoost() {
+            applyBrightness(brightnessPercent >= 60 ? 20 : 100)
+            commitBrightness()
+        }
+
+        function toggleTaskbar() {
+            if (!taskbarEnabled) return
+            taskbarVisible = !taskbarVisible
+        }
+
+        function openPage(name) {
+            if (!name) return
+            page = name
+            expanded = true
+            closeTimer.stop()
+            volumePeekTimer.stop()
+        }
+
+        function closeIsland() {
+            expanded = false
+        }
+
         function fetchWeather() {
             if (!Number.isFinite(weatherLatitude) || !Number.isFinite(weatherLongitude)) {
                 requestWeather()
@@ -488,6 +635,53 @@ ShellRoot {
             weatherFetch.running = true
         }
 
+        function openDisplaySetup() {
+            displaySetupAsked = true
+            displayStatus = ""
+            displayQuery.running = true
+        }
+
+        function parseDisplayOutputs(raw) {
+            try {
+                const outputs = JSON.parse(raw).filter(output => !output.disabled)
+                displayOutputs = outputs.map(output => ({
+                    name: output.name,
+                    width: Math.floor(output.width / output.scale),
+                    x: output.x,
+                    focused: output.focused
+                }))
+                if (displayOutputs.length >= 2) {
+                    const leftmost = displayOutputs.slice().sort((a, b) => a.x - b.x)[0]
+                    displayLeftName = leftmost.name
+                    const focused = displayOutputs.find(output => output.focused)
+                    displayMainName = focused ? focused.name : leftmost.name
+                }
+            } catch (error) {
+                displayOutputs = []
+                displayStatus = "Could not read connected displays."
+                console.warn("Could not read monitor information:", error)
+            }
+        }
+
+        function applyDisplayLayout() {
+            if (displayOutputs.length !== 2 || !displayLeftName || !displayMainName) return
+            displayBusy = true
+            displayStatus = "Applying display layout…"
+            displayApply.command = ["sh", "-c",
+                'hyprctl keyword monitor "$1,preferred,0x0,auto" && '
+                + 'hyprctl keyword monitor "$2,preferred,${3}x0,auto" && '
+                + 'hyprctl dispatch moveworkspacetomonitor "1 $4" && '
+                + 'hyprctl dispatch focusmonitor "$4" && hyprctl dispatch workspace 1',
+                "display-setup", displayLeftName, displayRightName,
+                String(displayOutputs.find(output => output.name === displayLeftName).width), displayMainName]
+            displayApply.running = true
+        }
+
+        readonly property string displayRightName: {
+            const other = displayOutputs.find(output => output.name !== displayLeftName)
+            return other ? other.name : ""
+        }
+
         Process {
             id: wifiQuery
             command: ["nmcli", "-t", "-f", "WIFI", "radio", "all"]
@@ -497,6 +691,90 @@ ShellRoot {
             onExited: exitCode => {
                 if (exitCode === 0) wifiPoll.restart()
             }
+        }
+
+        Process {
+            id: displayQuery
+            command: ["hyprctl", "monitors", "-j"]
+            stdout: StdioCollector {
+                onStreamFinished: win.parseDisplayOutputs(text)
+            }
+            onExited: exitCode => {
+                if (exitCode !== 0) win.displayStatus = "Could not detect connected displays."
+                else if (win.displayOutputs.length !== 2)
+                    win.displayStatus = "Connect two displays to arrange their positions."
+            }
+        }
+
+        Process {
+            id: displayApply
+            onExited: exitCode => {
+                win.displayBusy = false
+                if (exitCode === 0) root.mainScreenName = win.displayMainName
+                win.displayStatus = exitCode === 0
+                    ? "Layout applied. " + win.displayLeftName + " is left; " + win.displayMainName + " is main."
+                    : "Could not apply the layout. Check the Hyprland monitor names."
+            }
+        }
+
+        Process {
+            id: brightnessQuery
+            command: ["brightnessctl", "-m"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const fields = text.trim().split(",")
+                    const percent = parseInt((fields[3] || "").replace("%", ""), 10)
+                    if (!isNaN(percent)) {
+                        win.brightnessPercent = Math.max(1, Math.min(100, percent))
+                        win.brightnessKnown = true
+                    }
+                }
+            }
+        }
+
+        Process {
+            id: brightnessSet
+            property int target: 50
+            command: ["brightnessctl", "set", `${target}%`]
+            onExited: exitCode => {
+                if (exitCode === 0) win.refreshBrightness()
+            }
+        }
+
+        Timer {
+            id: brightnessDebounce
+            interval: 90
+            onTriggered: {
+                if (brightnessSet.running) return
+                brightnessSet.target = win.brightnessPercent
+                brightnessSet.running = true
+            }
+        }
+
+        Process {
+            id: taskbarSettings
+            command: ["cat", Quickshell.env("HOME") + "/.config/hypr/settings-state.json"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        const state = JSON.parse(text)
+                        const enabled = state.taskbar !== false
+                        if (enabled && !win.taskbarEnabled) win.taskbarVisible = true
+                        win.taskbarEnabled = enabled
+                    } catch (error) {
+                        win.taskbarEnabled = true
+                    }
+                }
+            }
+        }
+
+        Timer {
+            id: taskbarSettingsPoll
+            interval: 2000
+            repeat: true
+            running: true
+            triggeredOnStart: true
+            onTriggered: if (!taskbarSettings.running) taskbarSettings.running = true
         }
 
         Process {
@@ -740,6 +1018,7 @@ ShellRoot {
             requestWeather()
             syncLowBatteryProfile()
             cameraInUse = detectCameraInUse()
+            refreshBrightness()
         }
 
         TextMetrics {
@@ -755,7 +1034,7 @@ ShellRoot {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 0
             width: win.notificationVisible ? 430 : win.expanded ? 430 : Math.min(Math.max(titleMetrics.width + 30, 112), 560)
-            height: win.notificationVisible ? 112 : win.expanded ? (win.page === "Launcher" ? 430 : win.page === "Wi-Fi" ? 378 : win.page === "Weather" ? 294 : 238) : win.pillHeight
+            height: win.notificationVisible ? 112 : win.expanded ? (win.page === "Launcher" ? 430 : win.page === "Wi-Fi" ? 378 : win.page === "Bluetooth" ? 360 : win.page === "Brightness" ? 288 : win.page === "Volume" ? 330 : win.page === "Displays" ? 308 : win.page === "Weather" ? 294 : 238) : win.pillHeight
             radius: win.notificationVisible || win.expanded ? 18 : 11
             color: win.surface
             border.width: 1
@@ -996,6 +1275,7 @@ ShellRoot {
                 anchors.topMargin: 36
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - 24
+                spacing: 4
                 visible: win.expanded && !win.notificationVisible && win.page !== "Launcher"
 
                 Grid {
@@ -1004,10 +1284,10 @@ ShellRoot {
                     rowSpacing: 3
                     columnSpacing: 4
                     Repeater {
-                        model: ["Launcher", "Music", "Wi-Fi", "Bluetooth", "Battery", "Volume", "Timer", "System", "Weather", "Record"]
+                        model: ["Launcher", "Music", "Wi-Fi", "Bluetooth", "Battery", "Brightness", "Volume", "Timer", "System", "Weather", "Record", "Displays"]
                         delegate: Rectangle {
                         required property string modelData
-                        width: (tabs.width - 20) / 6
+                        width: (parent.width - 20) / 6
                         height: 23
                         radius: 9
                         color: win.page === modelData ? win.raised : "transparent"
@@ -1029,6 +1309,43 @@ ShellRoot {
                         }
                     }
                 }
+            }
+
+            Rectangle {
+                id: taskbarToggle
+                width: 24
+                height: 20
+                radius: 7
+                anchors.top: parent.top
+                anchors.topMargin: 8
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                visible: win.expanded && !win.notificationVisible && win.taskbarEnabled
+                color: win.taskbarVisible ? win.raised : "transparent"
+                border.width: 1
+                border.color: win.taskbarVisible ? win.accent : Qt.rgba(1, 1, 1, 0.16)
+
+                Rectangle {
+                    width: 11
+                    height: 7
+                    radius: 2
+                    anchors.centerIn: parent
+                    color: "transparent"
+                    border.width: 1
+                    border.color: win.taskbarVisible ? win.accent : win.muted
+
+                    Rectangle {
+                        width: 7
+                        height: 1.5
+                        radius: 1
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 1.2
+                        color: win.taskbarVisible ? win.accent : win.muted
+                    }
+                }
+
+                TapHandler { onTapped: win.toggleTaskbar() }
             }
 
             Item {
@@ -1060,7 +1377,7 @@ ShellRoot {
                             text: win.launcherQuery
                             color: win.foreground
                             selectionColor: win.accent
-                            selectedTextColor: "#11111b"
+                            selectedTextColor: "#111111"
                             font.family: "JetBrainsMono Nerd Font"
                             font.pixelSize: 13
                             activeFocusOnPress: true
@@ -1242,19 +1559,19 @@ ShellRoot {
                             spacing: 18
                             Text {
                                 text: "⏮"
-                                color: win.player && win.player.canGoPrevious ? win.foreground : "#585b70"
+                                color: win.player && win.player.canGoPrevious ? win.foreground : "#6b6b6b"
                                 font.pixelSize: 17
                                 TapHandler { onTapped: if (win.player && win.player.canGoPrevious) win.player.previous() }
                             }
                             Text {
                                 text: win.player && win.player.isPlaying ? "⏸" : "▶"
-                                color: win.player && win.player.canTogglePlaying ? win.accent : "#585b70"
+                                color: win.player && win.player.canTogglePlaying ? win.accent : "#6b6b6b"
                                 font.pixelSize: 17
                                 TapHandler { onTapped: if (win.player && win.player.canTogglePlaying) win.player.togglePlaying() }
                             }
                             Text {
                                 text: "⏭"
-                                color: win.player && win.player.canGoNext ? win.foreground : "#585b70"
+                                color: win.player && win.player.canGoNext ? win.foreground : "#6b6b6b"
                                 font.pixelSize: 17
                                 TapHandler { onTapped: if (win.player && win.player.canGoNext) win.player.next() }
                             }
@@ -1331,7 +1648,7 @@ ShellRoot {
                                     width: networkRows.width
                                     height: 38
                                     radius: 9
-                                    color: modelData.connected ? "#263349" : win.raised
+                                    color: modelData.connected ? "#303030" : win.raised
                                     border.width: modelData.connected ? 1 : 0
                                     border.color: win.accent
                                     Row {
@@ -1405,7 +1722,7 @@ ShellRoot {
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignHCenter
                             text: win.weatherCode >= 0 ? win.weatherIcon(win.weatherCode) : "☁"
-                            color: "#f9e2af"
+                            color: "#c2c2c2"
                             font.pixelSize: 45
                         }
                         Column {
@@ -1465,7 +1782,7 @@ ShellRoot {
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: win.weatherIcon(modelData.code)
-                                    color: "#f9e2af"
+                                    color: "#c2c2c2"
                                     font.pixelSize: 15
                                 }
                                 Text {
@@ -1629,6 +1946,227 @@ ShellRoot {
                     anchors.centerIn: parent
                     width: parent.width
                     spacing: 12
+                    visible: win.page === "Brightness"
+
+                    Row {
+                        width: parent.width
+                        spacing: 12
+
+                        Rectangle {
+                            width: 44
+                            height: 44
+                            radius: 22
+                            color: "#0a0a0a"
+                            border.width: 2
+                            border.color: win.brightnessPercent > 0 ? win.accent : win.raised
+                            Text {
+                                anchors.centerIn: parent
+                                text: "☀"
+                                color: win.foreground
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 16
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.toggleBrightnessBoost()
+                            }
+                        }
+
+                        Column {
+                            width: parent.width - 56
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
+                            Row {
+                                width: parent.width
+
+                                Text {
+                                    text: "Brightness"
+                                    color: win.foreground
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 10
+                                }
+
+                                Item { width: parent.width - 62; height: 1 }
+
+                                Text {
+                                    text: win.brightnessKnown ? `${win.brightnessPercent}%` : "—"
+                                    color: win.muted
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 9
+                                }
+                            }
+
+                            Item {
+                                id: brightnessTrack
+                                width: parent.width
+                                height: 28
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width
+                                    height: 6
+                                    radius: 3
+                                    color: win.raised
+
+                                    Rectangle {
+                                        width: parent.width * Math.max(0, Math.min(1, win.brightnessPercent / 100))
+                                        height: parent.height
+                                        radius: 3
+                                        color: "#d9d9d9"
+                                    }
+                                }
+
+                                Row {
+                                    anchors.bottom: parent.bottom
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: parent.width
+                                    height: 3
+                                    spacing: 2
+
+                                    Repeater {
+                                        model: 24
+
+                                        Rectangle {
+                                            required property int index
+                                            width: (brightnessTrack.width - 46) / 24
+                                            height: 2
+                                            radius: 1
+                                            color: index < Math.round(win.brightnessPercent / 100 * 24)
+                                                ? "#d9d9d9" : win.raised
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        win.applyBrightness(mouse.x / width * 100)
+                                        win.commitBrightness()
+                                    }
+                                    onPositionChanged: if (pressed)
+                                        win.applyBrightness(mouse.x / width * 100)
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 4
+
+                        Item {
+                            width: parent.width
+                            height: 12
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "QUICK LEVELS"
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.bold: true
+                                font.pixelSize: 8
+                            }
+
+                            Text {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "tap to set"
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 7
+                            }
+                        }
+
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            Repeater {
+                                model: [25, 50, 75, 100]
+
+                                delegate: Rectangle {
+                                    required property int modelData
+                                    width: (parent.width - 24) / 4
+                                    height: 30
+                                    radius: 9
+                                    color: win.brightnessPercent === modelData ? win.accent : win.raised
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: `${modelData}%`
+                                        color: win.brightnessPercent === modelData ? "#111111" : win.foreground
+                                        font.family: "JetBrainsMono Nerd Font"
+                                        font.pixelSize: 9
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            win.applyBrightness(modelData)
+                                            win.commitBrightness()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        Rectangle {
+                            width: (parent.width - 8) / 2
+                            height: 28
+                            radius: 14
+                            color: win.raised
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "− 10%"
+                                color: win.foreground
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 10
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.nudgeBrightness(-10)
+                            }
+                        }
+
+                        Rectangle {
+                            width: (parent.width - 8) / 2
+                            height: 28
+                            radius: 14
+                            color: win.raised
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "+ 10%"
+                                color: win.foreground
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 10
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.nudgeBrightness(10)
+                            }
+                        }
+                    }
+                }
+
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 12
                     visible: win.page === "Volume"
                     Row {
                         width: parent.width
@@ -1637,9 +2175,9 @@ ShellRoot {
                             width: 44
                             height: 44
                             radius: 22
-                            color: "#101018"
+                            color: "#0a0a0a"
                             border.width: 2
-                            border.color: win.sink && win.sink.ready && !win.sink.audio.muted ? "#94e2d5" : win.raised
+                            border.color: win.sink && win.sink.ready && !win.sink.audio.muted ? "#c7c7c7" : win.raised
                             Text {
                                 anchors.centerIn: parent
                                 text: win.sink && win.sink.ready && win.sink.audio.muted ? "󰖁" : "󰕾"
@@ -1687,7 +2225,7 @@ ShellRoot {
                                         width: parent.width * (win.sink && win.sink.ready ? Math.max(0, Math.min(1, win.sink.audio.volume)) : 0)
                                         height: parent.height
                                         radius: 3
-                                        color: "#a6e3a1"
+                                        color: "#d9d9d9"
                                     }
                                 }
                                 Row {
@@ -1705,7 +2243,7 @@ ShellRoot {
                                             radius: 1
                                             color: win.sink && win.sink.ready && !win.sink.audio.muted
                                                 && index < Math.round(win.sink.audio.volume * 24)
-                                                ? "#a6e3a1" : win.raised
+                                                ? "#d9d9d9" : win.raised
                                         }
                                     }
                                 }
@@ -1713,6 +2251,139 @@ ShellRoot {
                                     anchors.fill: parent
                                     onClicked: if (win.sink && win.sink.ready) win.sink.audio.volume = Math.max(0, Math.min(1, mouse.x / width))
                                     onPositionChanged: if (pressed && win.sink && win.sink.ready) win.sink.audio.volume = Math.max(0, Math.min(1, mouse.x / width))
+                                }
+                            }
+                        }
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: 4
+
+                        Item {
+                            width: parent.width
+                            height: 12
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "OUTPUT DEVICES"
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.bold: true
+                                font.pixelSize: 8
+                            }
+
+                            Text {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "tap a device to set default"
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 7
+                            }
+                        }
+
+                        Flickable {
+                            width: parent.width
+                            height: Math.min(outputRows.implicitHeight, 104)
+                            clip: true
+                            contentHeight: outputRows.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                            Column {
+                                id: outputRows
+                                width: parent.width
+                                spacing: 4
+
+                                Repeater {
+                                    model: win.audioSinks
+                                    delegate: Rectangle {
+                                        id: outputRow
+                                        required property var modelData
+                                        readonly property bool isDefault: modelData === Pipewire.defaultAudioSink
+                                        readonly property bool isBluetooth: String(modelData.properties["node.name"] || "").startsWith("bluez_")
+                                        width: outputRows.width
+                                        height: 32
+                                        radius: 8
+                                        color: isDefault ? "#303030" : win.raised
+                                        border.width: isDefault ? 1 : 0
+                                        border.color: win.accent
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: Pipewire.preferredDefaultAudioSink = outputRow.modelData
+                                        }
+
+                                        Column {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.leftMargin: 9
+                                            anchors.rightMargin: 9
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 3
+
+                                            Row {
+                                                width: parent.width
+                                                spacing: 6
+
+                                                Text {
+                                                    width: 12
+                                                    text: outputRow.isBluetooth ? "BT" : "AU"
+                                                    color: outputRow.isBluetooth ? win.accent : win.muted
+                                                    font.family: "JetBrainsMono Nerd Font"
+                                                    font.bold: true
+                                                    font.pixelSize: 7
+                                                }
+
+                                                Text {
+                                                    width: parent.width - 64
+                                                    text: outputRow.modelData.description || outputRow.modelData.nickname || outputRow.modelData.name
+                                                    color: win.foreground
+                                                    font.family: "JetBrainsMono Nerd Font"
+                                                    font.pixelSize: 9
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Text {
+                                                    width: 40
+                                                    horizontalAlignment: Text.AlignRight
+                                                    text: `${Math.round(outputRow.modelData.audio.volume * 100)}%`
+                                                    color: win.muted
+                                                    font.family: "JetBrainsMono Nerd Font"
+                                                    font.pixelSize: 8
+                                                }
+                                            }
+
+                                            Item {
+                                                width: parent.width
+                                                height: 4
+
+                                                Rectangle {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: parent.width
+                                                    height: 3
+                                                    radius: 2
+                                                    color: win.raised
+
+                                                    Rectangle {
+                                                        width: parent.width * Math.max(0, Math.min(1, outputRow.modelData.audio.volume))
+                                                        height: parent.height
+                                                        radius: 2
+                                                        color: outputRow.isBluetooth ? "#c7c7c7" : "#d9d9d9"
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: outputRow.modelData.audio.volume = Math.max(0, Math.min(1, mouse.x / width))
+                                                    onPositionChanged: if (pressed) outputRow.modelData.audio.volume = Math.max(0, Math.min(1, mouse.x / width))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1780,13 +2451,13 @@ ShellRoot {
                                 const cy = height / 2
                                 const radius = 28
                                 ctx.lineWidth = 4
-                                ctx.strokeStyle = "#45475a"
+                                ctx.strokeStyle = "#4a4a4a"
                                 ctx.beginPath()
                                 ctx.arc(cx, cy, radius, 0, Math.PI * 2)
                                 ctx.stroke()
                                 const fraction = win.countdownRunning && win.countdownDuration > 0
                                     ? Math.max(0, Math.min(1, win.countdownRemaining / win.countdownDuration)) : 1
-                                ctx.strokeStyle = win.countdownPaused ? "#a6adc8" : "#89b4fa"
+                                ctx.strokeStyle = win.countdownPaused ? "#b0b0b0" : "#dedede"
                                 ctx.lineCap = "round"
                                 ctx.beginPath()
                                 ctx.arc(cx, cy, radius, -Math.PI / 2,
@@ -1866,7 +2537,7 @@ ShellRoot {
                                     radius: 16
                                     color: win.raised
                                     border.width: 1
-                                    border.color: "#585b70"
+                                    border.color: "#6b6b6b"
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData === "toggle"
@@ -1947,11 +2618,11 @@ ShellRoot {
                                     radius: 15
                                     color: modelData === "start" ? win.accent : win.raised
                                     border.width: 1
-                                    border.color: "#585b70"
+                                    border.color: "#6b6b6b"
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData === "start" ? "Start" : "Clear"
-                                        color: modelData === "start" ? "#11111b" : win.foreground
+                                        color: modelData === "start" ? "#111111" : win.foreground
                                         font.family: "JetBrainsMono Nerd Font"
                                         font.pixelSize: 9
                                     }
@@ -1973,36 +2644,172 @@ ShellRoot {
                 }
 
                 Column {
-                    anchors.centerIn: parent
-                    width: parent.width
-                    spacing: 9
+                    anchors.fill: parent
+                    spacing: 7
                     visible: win.page === "Bluetooth"
-                    Text {
-                        text: win.adapter
-                            ? (win.adapter.enabled ? "Bluetooth on" : "Bluetooth off")
-                            : "Bluetooth adapter unavailable"
-                        color: win.foreground
-                        font.family: "JetBrainsMono Nerd Font"
-                        font.bold: true
-                        font.pixelSize: 13
+
+                    Timer {
+                        running: win.adapter ? win.adapter.discovering : false
+                        interval: 25000
+                        onTriggered: if (win.adapter) win.adapter.discovering = false
                     }
-                    Text {
+
+                    Item {
+                        id: bluetoothHeader
                         width: parent.width
-                        text: win.connectedBluetooth.length
-                            ? "Connected: " + win.connectedBluetooth.map(d => d.name || d.address).join(", ")
-                            : (win.adapter && win.adapter.enabled ? "No connected devices" : "")
-                        color: win.muted
-                        font.family: "JetBrainsMono Nerd Font"
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
+                        height: 24
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.adapter
+                                ? (win.adapter.enabled ? "Bluetooth" : "Bluetooth off")
+                                : "Bluetooth adapter unavailable"
+                            color: win.foreground
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.bold: true
+                            font.pixelSize: 13
+                        }
+
+                        Row {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: win.adapter !== null && win.adapter.enabled
+                                text: win.adapter && win.adapter.discovering ? "Scanning…" : "Scan"
+                                color: win.accent
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 10
+                                TapHandler {
+                                    onTapped: if (win.adapter) win.adapter.discovering = !win.adapter.discovering
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 34
+                                height: 18
+                                radius: 9
+                                color: win.adapter && win.adapter.enabled ? win.accent : win.raised
+                                Rectangle {
+                                    width: 14
+                                    height: 14
+                                    radius: 7
+                                    y: 2
+                                    x: win.adapter && win.adapter.enabled ? parent.width - width - 2 : 2
+                                    color: win.foreground
+                                }
+                                TapHandler {
+                                    onTapped: if (win.adapter) win.adapter.enabled = !win.adapter.enabled
+                                }
+                            }
+                        }
                     }
-                    Text {
-                        visible: win.adapter !== null
-                        text: win.adapter && win.adapter.enabled ? "Turn Bluetooth off" : "Turn Bluetooth on"
-                        color: win.accent
-                        font.family: "JetBrainsMono Nerd Font"
-                        font.pixelSize: 11
-                        TapHandler { onTapped: if (win.adapter) win.adapter.enabled = !win.adapter.enabled }
+
+                    Flickable {
+                        width: parent.width
+                        height: parent.height - bluetoothHeader.height - 7
+                        clip: true
+                        contentHeight: bluetoothRows.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                        Column {
+                            id: bluetoothRows
+                            width: parent.width
+                            spacing: 5
+
+                            Repeater {
+                                model: win.bluetoothDevices
+                                delegate: Rectangle {
+                                    id: bluetoothRow
+                                    required property var modelData
+                                    width: bluetoothRows.width
+                                    height: 38
+                                    radius: 9
+                                    color: modelData.connected ? "#303030" : win.raised
+                                    border.width: modelData.connected ? 1 : 0
+                                    border.color: win.accent
+
+                                    Row {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Column {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: parent.width - 63
+                                            spacing: 2
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.name || modelData.address
+                                                color: win.foreground
+                                                font.family: "JetBrainsMono Nerd Font"
+                                                font.bold: true
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.pairing
+                                                    ? "Pairing…"
+                                                    : modelData.connected
+                                                        ? "Connected"
+                                                        : modelData.paired
+                                                            ? "Paired · tap to connect"
+                                                            : "Unpaired · tap to pair"
+                                                color: modelData.connected ? win.accent : win.muted
+                                                font.family: "JetBrainsMono Nerd Font"
+                                                font.pixelSize: 8
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 55
+                                            horizontalAlignment: Text.AlignRight
+                                            text: modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : ""
+                                            color: win.muted
+                                            font.family: "JetBrainsMono Nerd Font"
+                                            font.pixelSize: 9
+                                        }
+                                    }
+
+                                    TapHandler {
+                                        onTapped: {
+                                            const device = bluetoothRow.modelData
+                                            if (device.pairing) device.cancelPair()
+                                            else if (!device.paired) device.pair()
+                                            else if (!device.connected) device.connect()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                visible: win.bluetoothDevices.length === 0
+                                width: parent.width
+                                text: !win.adapter
+                                    ? "No Bluetooth adapter"
+                                    : !win.adapter.enabled
+                                        ? "Turn Bluetooth on to see devices"
+                                        : win.adapter.discovering
+                                            ? "Looking for nearby devices…"
+                                            : "No devices yet. Tap Scan to look for new ones."
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                                padding: 8
+                            }
+                        }
                     }
                 }
 
@@ -2037,7 +2844,7 @@ ShellRoot {
                         Text {
                             anchors.centerIn: parent
                             text: win.screenRecording ? "■  Stop recording" : "●  Start recording"
-                            color: win.screenRecording ? "#1e1e2e" : win.foreground
+                            color: win.screenRecording ? "#141414" : win.foreground
                             font.family: "JetBrainsMono Nerd Font"
                             font.bold: true
                             font.pixelSize: 10
@@ -2091,7 +2898,7 @@ ShellRoot {
                                 if (i === 0) ctx.moveTo(x, y)
                                 else ctx.lineTo(x, y)
                             }
-                            ctx.strokeStyle = "#89b4fa"
+                            ctx.strokeStyle = "#dedede"
                             ctx.lineWidth = 2
                             ctx.stroke()
                         }
@@ -2133,7 +2940,7 @@ ShellRoot {
                                 if (i === 0) ctx.moveTo(x, y)
                                 else ctx.lineTo(x, y)
                             }
-                            ctx.strokeStyle = "#cba6f7"
+                            ctx.strokeStyle = "#bdbdbd"
                             ctx.lineWidth = 2
                             ctx.stroke()
                         }
@@ -2144,6 +2951,293 @@ ShellRoot {
                     }
                 }
 
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 7
+                    visible: win.page === "Displays"
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "DISPLAY SETUP"
+                        color: win.foreground
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "Would you like to change your main screen?"
+                        color: win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 9
+                        visible: !win.displaySetupAsked
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 29
+                        spacing: 8
+                        visible: !win.displaySetupAsked
+
+                        Repeater {
+                            model: ["Set up displays", "Keep current"]
+                            delegate: Rectangle {
+                                required property string modelData
+                                width: (parent.width - 8) / 2
+                                height: parent.height
+                                radius: 9
+                                color: modelData === "Set up displays" ? win.accent : win.raised
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: parent.modelData
+                                    color: parent.modelData === "Set up displays" ? "#111111" : win.foreground
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 9
+                                }
+                                TapHandler {
+                                    onTapped: {
+                                        if (modelData === "Set up displays") win.openDisplaySetup()
+                                        else win.displayStatus = "Keeping the current display layout."
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 5
+                        visible: win.displaySetupAsked && win.displayOutputs.length === 2
+
+                        Text {
+                            width: parent.width
+                            text: "Choose which screen is on the LEFT"
+                            color: win.muted
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                        }
+
+                        Row {
+                            width: parent.width
+                            height: 28
+                            spacing: 7
+                            Repeater {
+                                model: win.displayOutputs
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: (parent.width - 7) / 2
+                                    height: parent.height
+                                    radius: 8
+                                    color: win.displayLeftName === modelData.name ? win.raised : "transparent"
+                                    border.width: 1
+                                    border.color: win.displayLeftName === modelData.name ? win.accent : "#6b6b6b"
+                                    Text {
+                                        anchors.centerIn: parent
+                                        width: parent.width - 10
+                                        text: modelData.name + (win.displayLeftName === modelData.name ? " · LEFT" : " · RIGHT")
+                                        color: win.displayLeftName === modelData.name ? win.accent : win.foreground
+                                        font.family: "JetBrainsMono Nerd Font"
+                                        font.pixelSize: 8
+                                        elide: Text.ElideMiddle
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
+                                    TapHandler { onTapped: win.displayLeftName = modelData.name }
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "Choose the MAIN screen"
+                            color: win.muted
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                        }
+
+                        Row {
+                            width: parent.width
+                            height: 28
+                            spacing: 7
+                            Repeater {
+                                model: win.displayOutputs
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: (parent.width - 7) / 2
+                                    height: parent.height
+                                    radius: 8
+                                    color: win.displayMainName === modelData.name ? win.raised : "transparent"
+                                    border.width: 1
+                                    border.color: win.displayMainName === modelData.name ? win.accent : "#6b6b6b"
+                                    Text {
+                                        anchors.centerIn: parent
+                                        width: parent.width - 10
+                                        text: modelData.name + (win.displayMainName === modelData.name ? " · MAIN" : "")
+                                        color: win.displayMainName === modelData.name ? win.accent : win.foreground
+                                        font.family: "JetBrainsMono Nerd Font"
+                                        font.pixelSize: 8
+                                        elide: Text.ElideMiddle
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
+                                    TapHandler { onTapped: win.displayMainName = modelData.name }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 142
+                            height: 27
+                            radius: 9
+                            color: win.displayBusy ? win.raised : win.accent
+                            Text {
+                                anchors.centerIn: parent
+                                text: win.displayBusy ? "Applying…" : "Apply display layout"
+                                color: win.displayBusy ? win.muted : "#111111"
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.bold: true
+                                font.pixelSize: 9
+                            }
+                            TapHandler { onTapped: if (!win.displayBusy) win.applyDisplayLayout() }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: win.displayStatus
+                        color: win.displayStatus.startsWith("Could not") ? "#f38ba8" : win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 8
+                        wrapMode: Text.Wrap
+                        visible: win.displayStatus.length > 0
+                    }
+                }
+
+            }
+        }
+    }
+
+    PanelWindow {
+        id: taskbar
+        screen: win.screen
+        visible: win.taskbarEnabled && win.taskbarVisible
+
+        anchors.bottom: true
+        anchors.left: true
+        anchors.right: true
+        margins.bottom: 4
+        implicitHeight: 46
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "quickshell"
+        mask: Region { item: taskbarPill }
+
+        readonly property var windows: Hyprland.toplevels.values
+        readonly property int windowCount: windows.length
+
+        function iconFor(appId) {
+            if (!appId) return ""
+            const entry = DesktopEntries.heuristicLookup(appId)
+            return entry && entry.icon ? Quickshell.iconPath(entry.icon, true) : ""
+        }
+
+        function windowAddress(toplevel) {
+            let address = String(toplevel && toplevel.address ? toplevel.address : "")
+            if (address !== "" && !address.startsWith("0x")) address = "0x" + address
+            return address
+        }
+
+        function focusWindow(toplevel) {
+            const appId = toplevel && toplevel.wayland ? String(toplevel.wayland.appId || "") : ""
+            if (appId !== "") Hyprland.dispatch(`hl.dsp.focus({ window = "class:${appId}" })`)
+        }
+
+        function closeWindow(toplevel) {
+            focusWindow(toplevel)
+            Hyprland.dispatch("hl.dsp.window.close()")
+        }
+
+        Rectangle {
+            id: taskbarPill
+            anchors.centerIn: parent
+            height: 38
+            width: Math.max(46, taskbarRow.implicitWidth + 14)
+            radius: 14
+            color: Qt.rgba(8 / 255, 8 / 255, 9 / 255, 0.55)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.10)
+
+            Row {
+                id: taskbarRow
+                anchors.centerIn: parent
+                spacing: 4
+
+                Text {
+                    visible: taskbar.windowCount === 0
+                    text: "no windows"
+                    color: win.muted
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 9
+                }
+
+                Repeater {
+                    model: taskbar.windows
+
+                    delegate: Rectangle {
+                        id: taskButton
+                        required property var modelData
+                        width: 28
+                        height: 28
+                        radius: 8
+                        color: modelData.activated
+                            ? Qt.rgba(1, 1, 1, 0.14)
+                            : (taskHover.hovered ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
+                        border.width: modelData.activated ? 1 : 0
+                        border.color: Qt.rgba(1, 1, 1, 0.28)
+
+                        HoverHandler { id: taskHover }
+
+                        Image {
+                            id: taskIcon
+                            anchors.centerIn: parent
+                            width: 17
+                            height: 17
+                            source: taskbar.iconFor(modelData.wayland ? modelData.wayland.appId : "")
+                            sourceSize.width: 34
+                            sourceSize.height: 34
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: taskIcon.status !== Image.Ready
+                            text: {
+                                const appId = modelData.wayland ? String(modelData.wayland.appId || "") : ""
+                                return appId ? appId.charAt(0).toUpperCase() : "?"
+                            }
+                            color: win.foreground
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.bold: true
+                            font.pixelSize: 11
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: event => {
+                                if (event.button === Qt.MiddleButton) taskbar.closeWindow(taskButton.modelData)
+                                else taskbar.focusWindow(taskButton.modelData)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
