@@ -33,7 +33,7 @@ local editor      = "code"
 local editorAlt   = "subl"
 local colorPicker = "hyprpicker"
 local island      = "quickshell --path " .. home .. "/.config/quickshell/island"
-local settings    = "quickshell --no-duplicate --path " .. home .. "/.config/quickshell/settings/shell.qml"
+local settings    = home .. "/.config/hypr/scripts/Settings.sh"
 
 ----------------------
 ---- LOOK AND FEEL ----
