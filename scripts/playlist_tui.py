@@ -88,6 +88,8 @@ def run_tui(stdscr, tracks):
     paused = False
     exit_handled = False
     filter_text = ""
+    filter_input = ""
+    filter_active = False
     message = ""
 
     _set_cursor_visibility(False)
@@ -95,8 +97,16 @@ def run_tui(stdscr, tracks):
     stdscr.timeout(POLL_INTERVAL_MS)
     heading_attr, selected_attr, accent_attr = _init_colors()
 
+    def read_key():
+        try:
+            raw_key = stdscr.get_wch()
+        except curses.error:
+            return curses.ERR, None
+        key = ord(raw_key) if isinstance(raw_key, str) and len(raw_key) == 1 else raw_key
+        return key, raw_key
+
     def visible_tracks():
-        query = filter_text.casefold()
+        query = (filter_input if filter_active else filter_text).casefold()
         return [
             index
             for index, track in enumerate(tracks)
@@ -143,30 +153,18 @@ def run_tui(stdscr, tracks):
             player = None
             message = f"Could not start mpv: {error}"
 
-    def ask_filter():
-        nonlocal filter_text, selected
-        height, width = stdscr.getmaxyx()
-        prompt = "Filter tracks: "
-        _add_text(stdscr, height - 2, 0, prompt, width, accent_attr | curses.A_BOLD)
-        stdscr.refresh()
-        try:
-            _set_cursor_visibility(True)
-            curses.echo()
-            stdscr.timeout(-1)
-            raw = stdscr.getstr(
-                height - 2,
-                min(len(prompt), width - 1),
-                max(1, width - len(prompt) - 1),
-            )
-            if not raw.startswith(b"\x1b"):
-                filter_text = raw.decode(errors="replace").strip()
-            selected = 0
-        except curses.error:
-            pass
-        finally:
-            curses.noecho()
-            _set_cursor_visibility(False)
-            stdscr.timeout(POLL_INTERVAL_MS)
+    def skip_track(direction):
+        nonlocal selected
+        visible = visible_tracks()
+        if player and player.poll() is None and current_track is not None:
+            target = current_track + direction
+            if 0 <= target < len(tracks):
+                play(target)
+        else:
+            target = selected + direction
+            if visible and 0 <= target < len(visible):
+                selected = target
+                play(visible[selected])
 
     try:
         while True:
@@ -196,7 +194,8 @@ def run_tui(stdscr, tracks):
                 _add_text(stdscr, 2, 0, "Resize terminal to at least 40 x 10.", width, curses.A_DIM)
                 _add_text(stdscr, height - 1, 0, "q  quit", width, accent_attr)
                 stdscr.refresh()
-                if stdscr.getch() in (ord("q"), 27):
+                key, _ = read_key()
+                if key in (ord("q"), 27):
                     break
                 continue
 
@@ -213,8 +212,9 @@ def run_tui(stdscr, tracks):
             stdscr.addnstr(4, 0, "─" * (width - 1), width - 1, curses.A_DIM)
 
             count_label = f"{len(visible)} TRACKS"
-            if filter_text:
-                count_label += f"  ·  FILTER: {filter_text}"
+            active_filter = filter_input if filter_active else filter_text
+            if filter_active or filter_text:
+                count_label += f"  ·  FILTER: {active_filter}"
             _add_text(stdscr, 5, 0, count_label, width, heading_attr | curses.A_BOLD)
 
             list_top = 6
@@ -238,16 +238,44 @@ def run_tui(stdscr, tracks):
                         attributes = accent_attr | curses.A_BOLD
                     _add_text(stdscr, list_top + row_offset, 0, label, width, attributes)
 
-            controls = "↑/↓ move  Enter play  Space pause  n/p skip  / filter  c clear  q quit"
+            if filter_active:
+                controls = f"FILTER > {filter_input}  Enter apply  Esc cancel"
+                _set_cursor_visibility(True)
+            else:
+                controls = "↑/↓ move  Enter play  Space pause  n/p skip  / filter  c clear  q quit"
+                _set_cursor_visibility(False)
             _add_text(stdscr, height - 2, 0, controls, width, curses.A_DIM)
             _add_text(stdscr, height - 1, 0, message, width, curses.A_BOLD if message else 0)
+            if filter_active:
+                try:
+                    stdscr.move(height - 2, min(len(f"FILTER > {filter_input}"), width - 1))
+                except curses.error:
+                    pass
             stdscr.refresh()
 
-            key = stdscr.getch()
+            key, raw_key = read_key()
+            if filter_active:
+                if key in (curses.KEY_ENTER, 10, 13):
+                    filter_text = filter_input.strip()
+                    filter_active = False
+                    selected = 0
+                    _set_cursor_visibility(False)
+                elif key == 27:
+                    filter_input = filter_text
+                    filter_active = False
+                    _set_cursor_visibility(False)
+                elif key in (curses.KEY_BACKSPACE, 8, 127):
+                    filter_input = filter_input[:-1]
+                elif isinstance(raw_key, str) and raw_key.isprintable():
+                    filter_input += raw_key
+                continue
+
             if key in (ord("q"), 27):
                 break
             if key == ord("/"):
-                ask_filter()
+                filter_active = True
+                filter_input = filter_text
+                _set_cursor_visibility(True)
             elif key == ord("c"):
                 filter_text = ""
                 selected = 0
@@ -268,12 +296,10 @@ def run_tui(stdscr, tracks):
                     paused = not paused
                 except OSError as error:
                     message = f"Could not toggle playback: {error}"
-            elif key == ord("n") and visible and selected < len(visible) - 1:
-                selected += 1
-                play(visible[selected])
-            elif key == ord("p") and visible and selected > 0:
-                selected -= 1
-                play(visible[selected])
+            elif key == ord("n"):
+                skip_track(1)
+            elif key == ord("p"):
+                skip_track(-1)
     finally:
         stop_player()
 
