@@ -177,6 +177,23 @@ The full install includes it. Launch with `SUPER + comma`, or:
 quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings/shell.qml"
 ```
 
+## Playlist TUI
+
+Browse and play a local music folder in a keyboard-driven terminal interface.
+Its monochrome black, white and silver palette follows the Event Horizon
+desktop theme.
+
+Requires `mpv` and Python 3 (the curses module is included with Python):
+
+```bash
+python3 scripts/playlist_tui.py ~/Music
+```
+
+The folder argument is optional and defaults to `~/Music`. Supported formats
+are MP3, M4A, FLAC, OGG, OPUS and WAV. Use ↑/↓ or `j`/`k` to select, Enter to
+play, Space to pause, `n`/`p` to skip, `r` to toggle repeat for the current
+track, `/` to filter by track name, `c` to clear the filter, and `q` to quit.
+
 ## Keybindings
 
 Every bind lives in `hypr/hyprland.lua` (core) and `hypr/rice.lua` (extras).
