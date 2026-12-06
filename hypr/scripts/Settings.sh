@@ -22,8 +22,16 @@ for c in clients:
 '
 }
 
-pids() {
-    pgrep -f "quickshell.*settings/shell\.qml" || true
+# Only real quickshell processes whose command line points at this exact
+# config. pgrep -x avoids matching editors that happen to have the file open.
+settings_pids() {
+    local pid cmd
+    for pid in $(pgrep -x quickshell 2>/dev/null || true); do
+        cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || continue
+        case "$cmd" in
+            *"--path $SETTINGS"*) printf '%s\n' "$pid" ;;
+        esac
+    done
 }
 
 addr="$(window_addr)"
@@ -32,10 +40,13 @@ if [ -n "${addr:-}" ]; then
     exit 0
 fi
 
-if [ -n "$(pids)" ]; then
-    pkill -f "quickshell.*settings/shell\.qml" >/dev/null 2>&1
+pids="$(settings_pids)"
+if [ -n "$pids" ]; then
+    # The singleton is running without a window: stop only those PIDs.
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
     for _ in {1..20}; do
-        [ -z "$(pids)" ] && break
+        [ -z "$(settings_pids)" ] && break
         sleep 0.1
     done
 fi
