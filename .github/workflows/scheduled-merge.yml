@@ -1,0 +1,104 @@
+name: Scheduled merge
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+
+permissions:
+  checks: read
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge eligible pull requests
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pullRequests = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+            let failed = false;
+
+            for (const pullRequest of pullRequests) {
+              if (!pullRequest.labels.some(({ name }) => name === "scheduled-merge")) {
+                continue;
+              }
+
+              try {
+                const checkRuns = await github.paginate(
+                  github.rest.checks.listForRef,
+                  {
+                    owner,
+                    repo,
+                    ref: pullRequest.head.sha,
+                    per_page: 100,
+                  },
+                  (response) => response.data.check_runs,
+                );
+                const codeRabbitChecks = checkRuns.filter(({ name }) =>
+                  /coderabbit/i.test(name),
+                );
+
+                if (
+                  codeRabbitChecks.length === 0 ||
+                  codeRabbitChecks.some(
+                    ({ status, conclusion }) =>
+                      status !== "completed" || conclusion !== "success",
+                  )
+                ) {
+                  core.info(
+                    `Skipping #${pullRequest.number}: CodeRabbit checks are missing or unsuccessful.`,
+                  );
+                  continue;
+                }
+
+                await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: pullRequest.number,
+                  merge_method: "squash",
+                  sha: pullRequest.head.sha,
+                });
+
+                if (pullRequest.head.repo?.full_name === `${owner}/${repo}`) {
+                  try {
+                    await github.rest.git.deleteRef({
+                      owner,
+                      repo,
+                      ref: `heads/${pullRequest.head.ref}`,
+                    });
+                  } catch (error) {
+                    if (error.status !== 404) {
+                      throw error;
+                    }
+                  }
+                } else {
+                  core.warning(
+                    `Merged #${pullRequest.number}, but its branch is in a fork and cannot be deleted with this repository token.`,
+                  );
+                }
+
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number: pullRequest.number,
+                  name: "scheduled-merge",
+                });
+                core.info(`Squash-merged #${pullRequest.number}.`);
+              } catch (error) {
+                core.error(`Failed to process #${pullRequest.number}: ${error.message}`);
+                failed = true;
+              }
+            }
+
+            if (failed) {
+              core.setFailed("One or more scheduled pull requests could not be processed.");
+            }
