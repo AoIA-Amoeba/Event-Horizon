@@ -1,124 +1,114 @@
-/* Waybar - Black Hole Rice */
-
+/* ---------- base ---------- */
 * {
-    font-family: "JetBrainsMono Nerd Font", "IosevkaTerm Nerd Font", monospace;
-    font-size: 12px;
+    border: none;
+    border-radius: 0;
+    font-family: JetBrainsMono Nerd Font, monospace;
+    font-weight: bold;
+    font-size: 14px;
     min-height: 0;
 }
 
 window#waybar {
-    background-color: rgba(10, 13, 26, 0.85);
-    border-radius: 12px;
-    border: 1px solid rgba(143, 196, 255, 0.2);
-    color: #dfe6f5;
-    margin: 4px 8px 0px 8px;
-    padding: 0 12px;
+    background: transparent;
+    color: #ededed;
 }
 
-/* Left modules */
-#custom-avatar {
-    background-color: rgba(143, 196, 255, 0.15);
-    border-radius: 8px;
-    padding: 0 8px;
-    margin: 4px 0;
+tooltip {
+    background: rgba(10, 10, 12, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
 }
 
-#window {
-    color: #dfe6f5;
-    padding: 0 12px;
-    margin: 4px 0;
+tooltip label {
+    color: #ededed;
+    padding: 2px 4px;
 }
 
-/* Center modules */
-#workspaces {
-    margin: 4px 0;
-}
-
+/* ---------- workspaces ---------- */
 #workspaces button {
-    background-color: transparent;
-    border: none;
-    border-radius: 8px;
-    color: #8a92a8;
-    padding: 0 8px;
-    margin: 0 2px;
-    font-size: 14px;
+    padding: 5px 9px;
+    margin-right: 2px;
+    color: #6f6f6f;
+    background: transparent;
+    border-radius: 10px;
+    box-shadow: none;
+    text-shadow: none;
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 #workspaces button:hover {
-    background-color: rgba(143, 196, 255, 0.1);
-    color: #dfe6f5;
+    background: #2a2a2c;
+    color: #f0f0f0;
 }
 
-#workspaces button.active {
-    background-color: rgba(143, 196, 255, 0.25);
-    color: #8fc4ff;
-    border-radius: 8px;
+#workspaces button.active,
+#workspaces button.active:hover {
+    background: rgba(235, 235, 235, 0.85);
+    color: #0f0f0f;
 }
 
 #workspaces button.urgent {
-    background-color: rgba(255, 138, 76, 0.3);
-    color: #ff8a4c;
+    background: rgba(243, 139, 168, 0.82);
+    color: #111111;
 }
 
-/* Right modules */
-#cava {
-    color: #8fc4ff;
-    padding: 0 8px;
-    margin: 4px 0;
+/* ---------- shared module look ---------- */
+#pulseaudio,
+#workspaces,
+#tray,
+#backlight {
+    background: rgba(12, 12, 14, 0.50);
+    color: #c9c9c9;
+    padding: 0px 12px;
+    margin: 4px 4px;
+    margin-top: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    box-shadow: 0 3px 16px rgba(0, 0, 0, 0.24);
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-#pulseaudio {
-    color: #dfe6f5;
-    padding: 0 8px;
-    margin: 4px 0;
+#pulseaudio:hover,
+#backlight:hover {
+    background: rgba(58, 58, 60, 0.55);
 }
 
-#pulseaudio.muted {
-    color: #f87171;
+/* ---------- left ---------- */
+#workspaces {
+    border-radius: 12px;
+    margin-left: 10px;
+    padding-left: 5px;
+    padding-right: 0px;
 }
 
-#network {
-    color: #dfe6f5;
-    padding: 0 8px;
-    margin: 4px 0;
+/* ---------- right: tray ---------- */
+#tray {
+    border-radius: 12px;
+    margin-right: 10px;
 }
 
-#network.disconnected {
-    color: #f87171;
+#tray > .passive {
+    -gtk-icon-effect: dim;
 }
 
-#battery {
-    color: #dfe6f5;
-    padding: 0 8px;
-    margin: 4px 0;
+#tray > .needs-attention {
+    -gtk-icon-effect: highlight;
 }
 
-#battery.warning {
-    color: #fbbf24;
+/* ---------- right: backlight + microphone ---------- */
+#backlight {
+    color: #d8d8d8;
+    border-radius: 10px 0px 0px 10px;
+    border-right: 1px solid #17171a;
 }
 
-#battery.critical {
-    color: #f87171;
+#pulseaudio.microphone {
+    color: #bdbdbd;
+    border-radius: 12px;
+    border-right: none;
+    margin-right: 10px;
 }
 
-#battery.charging {
-    color: #4ade80;
-}
-
-#clock {
-    color: #dfe6f5;
-    padding: 0 8px;
-    margin: 4px 0;
-}
-
-#custom-power {
-    background-color: rgba(143, 196, 255, 0.15);
-    border-radius: 8px;
-    color: #8fc4ff;
-    padding: 0 10px;
-    margin: 4px 0;
-}
-
-#custom-power:hover {
-    background-color: rgba(143, 196, 255, 0.3);
+#pulseaudio.microphone.source-muted {
+    color: #f38ba8;
 }

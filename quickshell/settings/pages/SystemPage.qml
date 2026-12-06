@@ -106,7 +106,7 @@ Page {
 
         SettingRow {
             title: "Reload Hyprland"
-            subtitle: "Re-read hyprland.conf and the settings include"
+            subtitle: "Re-read hyprland.lua and the settings include"
             icon: "\uf021"
 
             ActionButton {

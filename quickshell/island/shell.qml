@@ -34,8 +34,9 @@ ShellRoot {
             if (knownMonitorNames.length > 1 && outputs.length === 1 && internal) {
                 mainScreenName = internal.name
                 laptopDisplayRestore.command = ["sh", "-c",
-                    'hyprctl keyword monitor "$1,preferred,auto,auto" && '
-                    + 'hyprctl dispatch focusmonitor "$1" && hyprctl dispatch workspace 1',
+                    'hyprctl eval "hl.monitor({ output = \\"$1\\", mode = \\"preferred\\", position = \\"auto\\", scale = 1 })" && '
+                    + 'hyprctl eval "hl.dispatch(hl.dsp.focus({ monitor = \\"$1\\" }))" && '
+                    + 'hyprctl eval "hl.dispatch(hl.dsp.focus({ workspace = 1 }))"',
                     "restore-laptop-display", internal.name]
                 laptopDisplayRestore.running = true
             } else if (!names.includes(mainScreenName)) {
@@ -83,6 +84,9 @@ ShellRoot {
         function close(): void { win.closeIsland() }
         function openLauncher(): void { win.toggleLauncher() }
         function toggleNotifications(): void { win.showLastNotification() }
+        function openTools(): void { win.page = "Tools"; win.expanded = true }
+        function openNotify(): void { win.page = "Notify"; win.expanded = true }
+        function toggleDnd(): void { win.toggleDnd() }
     }
 
     NotificationServer {
@@ -110,7 +114,7 @@ ShellRoot {
         margins.top: 5
         WlrLayershell.layer: WlrLayer.Overlay
         implicitHeight: notificationVisible ? 124
-            : expanded ? (page === "Launcher" ? 442 : page === "Wi-Fi" ? 390 : page === "Bluetooth" ? 372 : page === "Brightness" ? 300 : page === "Volume" ? 342 : page === "Displays" ? 320 : page === "Weather" ? 306 : 250) : pillHeight
+            : expanded ? (page === "Launcher" ? 442 : page === "Wi-Fi" ? 390 : page === "Bluetooth" ? 372 : page === "Brightness" ? 300 : page === "Volume" ? 342 : page === "Displays" ? 320 : page === "Weather" ? 306 : page === "Tools" ? 412 : page === "Notify" ? 372 : 250) : pillHeight
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         mask: Region { item: island }
@@ -119,6 +123,10 @@ ShellRoot {
 
         property bool expanded: false
         property string page: "Music"
+        property bool dnd: false
+        property var notificationHistory: []
+        property var clipboardEntries: []
+        property int updateCount: 0
         property var displayOutputs: []
         property bool displaySetupAsked: false
         property string displayLeftName: ""
@@ -472,6 +480,17 @@ ShellRoot {
 
         function presentNotification(notification) {
             if (!notification) return
+            win.notificationHistory = [{
+                summary: notification.summary || "Notification",
+                body: notification.body || "",
+                app: notification.appName || notification.desktopEntry || "",
+                time: Date.now()
+            }].concat(win.notificationHistory).slice(0, 20)
+            if (win.dnd) {
+                notification.tracked = true
+                notification.expire()
+                return
+            }
             if (activeNotification && activeNotification !== notification)
                 activeNotification.expire()
             if (notificationVisible)
@@ -527,8 +546,53 @@ ShellRoot {
             Qt.callLater(() => launcherSearch.forceActiveFocus())
         }
 
+        Process {
+            id: clipboardList
+            command: ["sh", "-c", "cliphist list 2>/dev/null | head -n 20"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const raw = text.trim()
+                    win.clipboardEntries = raw.length > 0 ? raw.split("\n").filter(line => line.length > 0) : []
+                }
+            }
+        }
+
+        Timer {
+            id: clipboardRefresh
+            interval: 400
+            repeat: false
+            onTriggered: win.refreshClipboard()
+        }
+
+        Process {
+            id: updateCheck
+            command: ["sh", "-c", "(paru -Qu 2>/dev/null || checkupdates 2>/dev/null) | wc -l"]
+            stdout: StdioCollector {
+                onStreamFinished: win.updateCount = parseInt(text.trim()) || 0
+            }
+        }
+
+        function runCommand(cmd) { Quickshell.execDetached(["sh", "-c", cmd]) }
+        function refreshClipboard() { clipboardList.running = true }
+        function copyClipboardEntry(line) {
+            const parts = String(line).split("\t")
+            const id = parts[0]
+            const preview = parts.slice(1).join("\t")
+            if (!id) return
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/ClipCopy.sh", id, preview])
+            clipboardRefresh.restart()
+        }
+        function clearClipboard() { runCommand("cliphist wipe"); win.clipboardEntries = [] }
+        function copyText(value) { runCommand("wl-copy '" + String(value) + "'") }
+        function toggleDnd() { win.dnd = !win.dnd }
+        function clearNotifications() { win.notificationHistory = [] }
+
         onPageChanged: {
             if (page === "Brightness") refreshBrightness()
+            if (page === "Tools") {
+                clipboardList.running = true
+                updateCheck.running = true
+            }
             if (page === "Launcher" && expanded)
                 Qt.callLater(() => launcherSearch.forceActiveFocus())
         }
@@ -667,13 +731,15 @@ ShellRoot {
             if (displayOutputs.length !== 2 || !displayLeftName || !displayMainName) return
             displayBusy = true
             displayStatus = "Applying display layout…"
-            displayApply.command = ["sh", "-c",
-                'hyprctl keyword monitor "$1,preferred,0x0,auto" && '
-                + 'hyprctl keyword monitor "$2,preferred,${3}x0,auto" && '
-                + 'hyprctl dispatch moveworkspacetomonitor "1 $4" && '
-                + 'hyprctl dispatch focusmonitor "$4" && hyprctl dispatch workspace 1',
-                "display-setup", displayLeftName, displayRightName,
-                String(displayOutputs.find(output => output.name === displayLeftName).width), displayMainName]
+            const leftWidth = String(displayOutputs.find(output => output.name === displayLeftName).width)
+            // Hyprland 0.57 uses a Lua config; hyprctl keyword/dispatch with the
+            // old hyprlang syntax fails here. Drive the Lua API instead.
+            const lua = 'hl.monitor({ output = "' + displayLeftName + '", mode = "preferred", position = "0x0", scale = "auto" }); '
+                + 'hl.monitor({ output = "' + displayRightName + '", mode = "preferred", position = "' + leftWidth + 'x0", scale = "auto" }); '
+                + 'hl.dispatch(hl.dsp.workspace.move({ workspace = 1, monitor = "' + displayMainName + '" })); '
+                + 'hl.dispatch(hl.dsp.focus({ monitor = "' + displayMainName + '" })); '
+                + 'hl.dispatch(hl.dsp.focus({ workspace = 1 }))'
+            displayApply.command = ["hyprctl", "eval", lua]
             displayApply.running = true
         }
 
@@ -708,12 +774,21 @@ ShellRoot {
 
         Process {
             id: displayApply
+            property string lastError: ""
+            stderr: StdioCollector {
+                onStreamFinished: displayApply.lastError = text.trim()
+            }
             onExited: exitCode => {
                 win.displayBusy = false
-                if (exitCode === 0) root.mainScreenName = win.displayMainName
-                win.displayStatus = exitCode === 0
-                    ? "Layout applied. " + win.displayLeftName + " is left; " + win.displayMainName + " is main."
-                    : "Could not apply the layout. Check the Hyprland monitor names."
+                if (exitCode === 0) {
+                    root.mainScreenName = win.displayMainName
+                    win.displayStatus = "Layout applied. " + win.displayLeftName + " is left; " + win.displayMainName + " is main."
+                } else {
+                    win.displayStatus = displayApply.lastError.length > 0
+                        ? "Could not apply the layout: " + displayApply.lastError
+                        : "Could not apply the layout (exit code " + exitCode + ")."
+                }
+                displayApply.lastError = ""
             }
         }
 
@@ -1034,7 +1109,7 @@ ShellRoot {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 0
             width: win.notificationVisible ? 430 : win.expanded ? 430 : Math.min(Math.max(titleMetrics.width + 30, 112), 560)
-            height: win.notificationVisible ? 112 : win.expanded ? (win.page === "Launcher" ? 430 : win.page === "Wi-Fi" ? 378 : win.page === "Bluetooth" ? 360 : win.page === "Brightness" ? 288 : win.page === "Volume" ? 330 : win.page === "Displays" ? 308 : win.page === "Weather" ? 294 : 238) : win.pillHeight
+            height: win.notificationVisible ? 112 : win.expanded ? (win.page === "Launcher" ? 430 : win.page === "Wi-Fi" ? 378 : win.page === "Bluetooth" ? 360 : win.page === "Brightness" ? 288 : win.page === "Volume" ? 330 : win.page === "Displays" ? 308 : win.page === "Weather" ? 294 : win.page === "Tools" ? 400 : win.page === "Notify" ? 360 : 238) : win.pillHeight
             radius: win.notificationVisible || win.expanded ? 18 : 11
             color: win.surface
             border.width: 1
@@ -1280,14 +1355,14 @@ ShellRoot {
 
                 Grid {
                     width: tabs.width
-                    columns: 6
+                    columns: 7
                     rowSpacing: 3
                     columnSpacing: 4
                     Repeater {
-                        model: ["Launcher", "Music", "Wi-Fi", "Bluetooth", "Battery", "Brightness", "Volume", "Timer", "System", "Weather", "Record", "Displays"]
+                        model: ["Launcher", "Music", "Wi-Fi", "Bluetooth", "Battery", "Brightness", "Volume", "Timer", "System", "Weather", "Record", "Displays", "Tools", "Notify"]
                         delegate: Rectangle {
                         required property string modelData
-                        width: (parent.width - 20) / 6
+                        width: (parent.width - 24) / 7
                         height: 23
                         radius: 9
                         color: win.page === modelData ? win.raised : "transparent"
@@ -1297,7 +1372,7 @@ ShellRoot {
                             text: parent.modelData
                             color: win.page === parent.modelData ? win.accent : win.muted
                             font.family: "JetBrainsMono Nerd Font"
-                            font.pixelSize: 11
+                            font.pixelSize: 9
                         }
                         TapHandler {
                             onTapped: {
@@ -3114,6 +3189,265 @@ ShellRoot {
                         font.pixelSize: 8
                         wrapMode: Text.Wrap
                         visible: win.displayStatus.length > 0
+                    }
+                }
+
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 6
+                    visible: win.page === "Tools"
+
+                    Text {
+                        width: parent.width
+                        text: "QUICK TOGGLES"
+                        color: win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 9
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 26
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { label: "Game", cmd: Quickshell.env("HOME") + "/.config/hypr/scripts/GameMode.sh" },
+                                { label: "Night", cmd: Quickshell.env("HOME") + "/.config/hypr/scripts/Hyprsunset.sh toggle" },
+                                { label: "DND", cmd: "" },
+                                { label: "Airplane", cmd: Quickshell.env("HOME") + "/.config/hypr/scripts/AirplaneMode.sh" }
+                            ]
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: (parent.width - 18) / 4
+                                height: parent.height
+                                radius: 8
+                                color: (modelData.label === "DND" && win.dnd) ? win.accent : win.raised
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: parent.modelData.label
+                                    color: (parent.modelData.label === "DND" && win.dnd) ? "#111111" : win.foreground
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 8
+                                }
+                                TapHandler {
+                                    onTapped: {
+                                        if (modelData.label === "DND") win.toggleDnd()
+                                        else win.runCommand(modelData.cmd)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "SESSION"
+                        color: win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 9
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 26
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { label: "Lock", cmd: "hyprlock" },
+                                { label: "Logout", cmd: "hyprctl eval 'hl.dsp.exit()'" },
+                                { label: "Reboot", cmd: "systemctl reboot" },
+                                { label: "Off", cmd: "systemctl poweroff" }
+                            ]
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: (parent.width - 18) / 4
+                                height: parent.height
+                                radius: 8
+                                color: win.raised
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: parent.modelData.label
+                                    color: win.foreground
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 8
+                                }
+                                TapHandler { onTapped: win.runCommand(parent.modelData.cmd) }
+                            }
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 20
+                        Text {
+                            text: win.updateCount > 0 ? `Updates: ${win.updateCount}` : "System up to date"
+                            color: win.updateCount > 0 ? "#f9e2af" : win.muted
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                        }
+                        Item { width: Math.max(0, parent.width - 190); height: 1 }
+                        Text {
+                            text: "check"
+                            color: win.accent
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                            TapHandler { onTapped: updateCheck.running = true }
+                        }
+                        Item { width: 10; height: 1 }
+                        Text {
+                            text: "clear clip"
+                            color: win.muted
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                            TapHandler { onTapped: win.clearClipboard() }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "CLIPBOARD  ·  click to copy"
+                        color: win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 9
+                    }
+
+                    ListView {
+                        width: parent.width
+                        height: 140
+                        clip: true
+                        spacing: 2
+                        model: win.clipboardEntries
+                        delegate: Rectangle {
+                            required property string modelData
+                            width: ListView.view.width
+                            height: 20
+                            radius: 6
+                            color: clipHover.hovered ? win.raised : "transparent"
+                            HoverHandler { id: clipHover }
+                            Text {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                verticalAlignment: Text.AlignVCenter
+                                text: parent.modelData.replace(/^\d+\t/, "").replace(/\n/g, " ")
+                                color: win.foreground
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 9
+                                elide: Text.ElideRight
+                            }
+                            TapHandler { onTapped: win.copyClipboardEntry(parent.modelData) }
+                        }
+                    }
+                }
+
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 6
+                    visible: win.page === "Notify"
+
+                    Row {
+                        width: parent.width
+                        height: 24
+                        Text {
+                            text: "DO NOT DISTURB"
+                            color: win.foreground
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                        }
+                        Item { width: Math.max(0, parent.width - 130); height: 1 }
+                        Rectangle {
+                            width: 54
+                            height: 20
+                            radius: 8
+                            color: win.dnd ? win.accent : win.raised
+                            Text {
+                                anchors.centerIn: parent
+                                text: win.dnd ? "on" : "off"
+                                color: win.dnd ? "#111111" : win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 9
+                            }
+                            TapHandler { onTapped: win.toggleDnd() }
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: 18
+                        Text {
+                            text: "RECENT NOTIFICATIONS"
+                            color: win.muted
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                        }
+                        Item { width: Math.max(0, parent.width - 170); height: 1 }
+                        Text {
+                            text: "clear"
+                            color: win.accent
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 9
+                            TapHandler { onTapped: win.clearNotifications() }
+                        }
+                    }
+
+                    ListView {
+                        width: parent.width
+                        height: 140
+                        clip: true
+                        spacing: 4
+                        model: win.notificationHistory
+                        delegate: Column {
+                            required property var modelData
+                            width: ListView.view.width
+                            spacing: 1
+                            Text {
+                                width: parent.width
+                                text: modelData.summary
+                                color: win.foreground
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.bold: true
+                                font.pixelSize: 9
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: modelData.body
+                                color: win.muted
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 8
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "EMOJI  ·  click to copy"
+                        color: win.muted
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 9
+                    }
+
+                    Grid {
+                        width: parent.width
+                        columns: 12
+                        rowSpacing: 2
+                        columnSpacing: 2
+                        Repeater {
+                            model: ["😀","😂","😊","😍","🤔","😎","😭","😡","👍","👎","🙏","🔥","💯","✅","❌","⭐","❤️","🎉","🚀","💡","📌","⚙️","🔒","🌙"]
+                            delegate: Text {
+                                required property string modelData
+                                width: (parent.width - 22) / 12
+                                height: 22
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: modelData
+                                font.pixelSize: 14
+                                TapHandler { onTapped: win.copyText(modelData) }
+                            }
+                        }
                     }
                 }
 
