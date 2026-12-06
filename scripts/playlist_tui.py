@@ -104,8 +104,14 @@ def run_tui(stdscr, tracks):
         ]
 
     def stop_player():
-        nonlocal player
+        nonlocal player, paused
         if player and player.poll() is None:
+            if paused:
+                try:
+                    player.send_signal(signal.SIGCONT)
+                except ProcessLookupError:
+                    pass
+            paused = False
             try:
                 player.terminate()
             except ProcessLookupError:
@@ -118,6 +124,7 @@ def run_tui(stdscr, tracks):
                 except ProcessLookupError:
                     pass
                 player.wait()
+        paused = False
         player = None
 
     def play(index):

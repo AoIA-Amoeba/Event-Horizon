@@ -1,3 +1,4 @@
+import signal
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +67,65 @@ class PlaylistTuiTests(unittest.TestCase):
             run_tui(screen, [])
 
         self.assertIn("No supported audio files found in this folder.", screen.lines)
+
+    def test_quitting_while_paused_resumes_player_before_terminating(self):
+        class FakeScreen:
+            def __init__(self):
+                self.keys = iter((10, ord(" "), ord("q")))
+
+            def getmaxyx(self):
+                return 24, 80
+
+            def keypad(self, _enabled):
+                pass
+
+            def timeout(self, _milliseconds):
+                pass
+
+            def erase(self):
+                pass
+
+            def addnstr(self, _row, _column, _text, _width, _attributes=0):
+                pass
+
+            def refresh(self):
+                pass
+
+            def getch(self):
+                return next(self.keys)
+
+        class FakePlayer:
+            def __init__(self):
+                self.events = []
+                self.running = True
+
+            def poll(self):
+                return None if self.running else -signal.SIGTERM
+
+            def send_signal(self, value):
+                self.events.append(("signal", value))
+
+            def terminate(self):
+                self.events.append(("terminate",))
+                self.running = False
+
+            def wait(self, timeout=None):
+                return -signal.SIGTERM
+
+        player = FakePlayer()
+        with patch("scripts.playlist_tui.curses.has_colors", return_value=False), patch(
+            "scripts.playlist_tui.curses.curs_set"
+        ), patch("scripts.playlist_tui.subprocess.Popen", return_value=player):
+            run_tui(FakeScreen(), [Path("track.mp3")])
+
+        self.assertEqual(
+            player.events,
+            [
+                ("signal", signal.SIGSTOP),
+                ("signal", signal.SIGCONT),
+                ("terminate",),
+            ],
+        )
 
 
 if __name__ == "__main__":
