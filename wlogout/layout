@@ -1,28 +1,36 @@
 {
-    "buttons": {
-        "lock": {
-            "label": "Lock",
-            "action": "hyprlock",
-            "icon": "lock.png",
-            "keybind": "l"
-        },
-        "logout": {
-            "label": "Logout",
-            "action": "hyprctl dispatch exit 0",
-            "icon": "logout.png",
-            "keybind": "e"
-        },
-        "reboot": {
-            "label": "Reboot",
-            "action": "systemctl reboot",
-            "icon": "reboot.png",
-            "keybind": "r"
-        },
-        "shutdown": {
-            "label": "Shutdown",
-            "action": "systemctl poweroff",
-            "icon": "shutdown.png",
-            "keybind": "s"
-        }
-    }
+    "label" : "lock",
+    "action" : "hyprlock",
+    "text" : "Lock",
+    "keybind" : "l"
+}
+{
+    "label" : "reboot",
+    "action" : "systemctl reboot",
+    "text" : "Reboot",
+    "keybind" : "r"
+}
+{
+    "label" : "shutdown",
+    "action" : "systemctl poweroff",
+    "text" : "Shutdown",
+    "keybind" : "s"
+}
+{
+    "label" : "logout",
+    "action" : "hyprctl eval 'hl.dsp.exit()'",
+    "text" : "Logout",
+    "keybind" : "e"
+}
+{
+    "label" : "suspend",
+    "action" : "systemctl suspend",
+    "text" : "Suspend",
+    "keybind" : "u"
+}
+{
+    "label" : "hibernate",
+    "action" : "systemctl hibernate",
+    "text" : "Hibernate",
+    "keybind" : "h"
 }

@@ -1,0 +1,86 @@
+/* Arch-blue power menu */
+
+configuration {
+    font: "JetBrainsMono Nerd Font 13";
+    show-icons: false;
+}
+
+* {
+    bg: #0d1117;
+    bg-alt: #161c26;
+    fg: #d7dce5;
+    muted: #7d889b;
+    accent: #1793d1;
+    danger: #f38ba8;
+
+    background-color: @bg;
+    text-color: @fg;
+}
+
+window {
+    width: 300px;
+    border: 2px;
+    border-color: @accent;
+    border-radius: 16px;
+    background-color: rgba(13, 17, 23, 0.97);
+    padding: 14px;
+}
+
+mainbox {
+    background-color: transparent;
+    children: [inputbar, listview];
+    spacing: 10px;
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border: 1px solid rgba(23, 147, 209, 0.22);
+    border-radius: 10px;
+    padding: 9px 12px;
+    children: [prompt, entry];
+    spacing: 8px;
+}
+
+prompt {
+    background-color: transparent;
+    text-color: @danger;
+    font: "JetBrainsMono Nerd Font 14";
+}
+
+entry {
+    background-color: transparent;
+    text-color: @fg;
+    placeholder: "Choose an action…";
+    placeholder-color: @muted;
+    cursor: text;
+}
+
+listview {
+    background-color: transparent;
+    columns: 1;
+    lines: 5;
+    spacing: 4px;
+    fixed-height: true;
+    dynamic: false;
+}
+
+element {
+    background-color: transparent;
+    padding: 9px 12px;
+    border-radius: 9px;
+}
+
+element-text {
+    background-color: transparent;
+    text-color: @fg;
+    vertical-align: 0.5;
+}
+
+element selected {
+    background-color: @accent;
+    text-color: #06121c;
+}
+
+element selected .element-text {
+    text-color: #06121c;
+}

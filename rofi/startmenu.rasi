@@ -1,0 +1,114 @@
+configuration {
+    modi: "drun,run";
+    font: "IosevkaTerm Nerd Font 13";
+    show-icons: true;
+    icon-theme: "Papirus";
+    terminal: "kitty";
+    drun-display-format: "{name}";
+    location: 0;
+    disable-history: false;
+    hide-scrollbar: false;
+    display-drun: "  Search Apps  ";
+    display-run: "  Run Command  ";
+}
+
+* {
+    bg: #12101e;
+    bg-alt: #1a1830;
+    fg: #e0e0e0;
+    fg-alt: #b48cff;
+    accent: #b48cff;
+
+    background-color: @bg;
+    text-color: @fg;
+}
+
+window {
+    width: 42%;
+    height: 55%;
+    border: 2px;
+    border-color: @fg-alt;
+    border-radius: 16px;
+    background-color: @bg;
+    padding: 24px;
+    location: center;
+    anchor: center;
+}
+
+mainbox {
+    background-color: transparent;
+    children: [inputbar, listview];
+    spacing: 18px;
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border-radius: 10px;
+    padding: 12px 18px;
+    children: [prompt, entry];
+    spacing: 12px;
+    border: 1px;
+    border-color: rgba(180, 140, 255, 0.2);
+}
+
+prompt {
+    background-color: transparent;
+    text-color: @fg-alt;
+    font: "IosevkaTerm Nerd Font 16";
+}
+
+entry {
+    background-color: transparent;
+    text-color: @fg;
+    placeholder: "Type to search apps...";
+    placeholder-color: #555;
+    cursor: text;
+    font: "IosevkaTerm Nerd Font 14";
+}
+
+listview {
+    background-color: transparent;
+    columns: 1;
+    lines: 12;
+    spacing: 6px;
+    fixed-height: false;
+    dynamic: true;
+    cycle: true;
+    scrollbar: true;
+}
+
+element {
+    background-color: transparent;
+    padding: 10px 14px;
+    border-radius: 8px;
+    spacing: 12px;
+}
+
+element-icon {
+    size: 28px;
+    background-color: transparent;
+}
+
+element-text {
+    background-color: transparent;
+    text-color: @fg;
+    vertical-align: 0.5;
+    font: "IosevkaTerm Nerd Font 13";
+}
+
+element selected {
+    background-color: @fg-alt;
+    text-color: @bg;
+}
+
+element selected .element-text {
+    text-color: @bg;
+}
+
+element selected .element-icon {
+    text-color: @bg;
+}
+
+element alternate {
+    background-color: transparent;
+}

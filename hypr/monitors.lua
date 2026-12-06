@@ -1,0 +1,20 @@
+-- Optional per-output monitor layout.
+--
+-- hyprland.lua loads this file after the wildcard monitor rule, so entries
+-- here win. Uncomment and edit the blocks for your own screens.
+--
+-- Example (laptop + external, external on the left):
+--
+-- hl.monitor({
+--     output   = "eDP-1",
+--     mode     = "preferred",
+--     position = "1366x0",
+--     scale    = 1,
+-- })
+--
+-- hl.monitor({
+--     output   = "HDMI-A-1",
+--     mode     = "preferred",
+--     position = "0x0",
+--     scale    = 1,
+-- })

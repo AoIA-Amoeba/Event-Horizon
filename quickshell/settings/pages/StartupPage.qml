@@ -69,7 +69,7 @@ Page {
 
     Text {
         width: parent.width
-        text: "A backup of hyprland.conf is written before every change. Restart your session to apply disabled entries."
+        text: "A backup of hyprland.lua is written before every change. Restart your session to apply disabled entries."
         color: Theme.textFaint
         font.family: Theme.uiFont
         font.pixelSize: 12

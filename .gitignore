@@ -1,3 +1,15 @@
+# Runtime state written by the Settings app
+hypr/settings-state.json
+hypr/settings-overrides.lua
 
+# Python cache
+__pycache__/
+*.pyc
+
+# Local backups
+*.bak-*
+*.backup-*
+
+# Artwork that is referenced from the README but not redistributed
 assets/wlogout-banner.jpeg
 assets/rofi-crop.jpeg

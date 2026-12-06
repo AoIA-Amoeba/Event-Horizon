@@ -22,7 +22,7 @@ fi
 
 ISLAND_DIR="$CONFIG_HOME/quickshell/island"
 ISLAND_FILE="$ISLAND_DIR/shell.qml"
-HYPRLAND_FILE="$CONFIG_HOME/hypr/hyprland.conf"
+HYPRLAND_FILE="$CONFIG_HOME/hypr/hyprland.lua"
 BACKUP_SUFFIX="$(date +%Y%m%d-%H%M%S)"
 
 # These are the external commands/services used by the island. Quickshell,
@@ -79,15 +79,17 @@ else
 fi
 
 if [[ -f "$HYPRLAND_FILE" ]]; then
-    if grep -Eq '^[[:space:]]*exec-once[[:space:]]*=.*quickshell.*--path.*quickshell/island(/shell\.qml)?([[:space:]]|$)' "$HYPRLAND_FILE"; then
+    if grep -Eq 'quickshell.*--path.*quickshell/island(/shell\.qml)?' "$HYPRLAND_FILE"; then
         printf 'Hyprland already has a Quickshell island startup command; leaving it as-is.\n'
     else
         backup_file="$HYPRLAND_FILE.backup-$BACKUP_SUFFIX"
         cp -a -- "$(realpath -- "$HYPRLAND_FILE")" "$backup_file"
         printf 'Backed up Hyprland config to %s\n' "$backup_file"
         {
-            printf '\n# Dynamic island (installed by install-dynamic-island.sh)\n'
-            printf 'exec-once = quickshell --no-duplicate --path "%s"\n' "$ISLAND_FILE"
+            printf '\n-- Dynamic island (installed by install-dynamic-island.sh)\n'
+            printf 'hl.on("hyprland.start", function()\n'
+            printf '    hl.exec_cmd("quickshell --no-duplicate --path " .. os.getenv("HOME") .. "/.config/quickshell/island/shell.qml")\n'
+            printf 'end)\n'
         } >> "$HYPRLAND_FILE"
         printf 'Added island startup to %s\n' "$HYPRLAND_FILE"
     fi

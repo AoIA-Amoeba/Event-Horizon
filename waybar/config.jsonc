@@ -1,0 +1,33 @@
+{
+    "layer": "top",
+    "position": "top",
+    "mode": "dock",
+    "exclusive": true,
+    "passthrough": false,
+    "gtk-layer-shell": true,
+    "height": 0,
+    "reload_style_on_change": true,
+
+    "modules-left": [
+        "hyprland/workspaces"
+    ],
+    // Kept empty so the Quickshell Island can sit here perfectly
+    "modules-center": [],
+    "modules-right": [
+        "tray"
+    ],
+
+    // Icons below are written as \uXXXX escapes so they survive copy/paste.
+
+    "hyprland/workspaces": {
+        "disable-scroll": true,
+        "all-outputs": true,
+        "on-click": "activate"
+    },
+
+    "tray": {
+        "icon-size": 13,
+        "spacing": 10
+    }
+
+}

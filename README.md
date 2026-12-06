@@ -128,71 +128,50 @@ keybinding, startup apps, system information and the About page.
 
 ## Install
 
-> The installer sets up **the island only**, not the whole rice. The other
-> dotfiles are there for you to read and adapt.
-
-> **Before installing:** this repository does not set up a complete desktop or
-> window-manager environment. It is designed for Hyprland, so install and
-> configure Hyprland first. The island installer will not make the desktop
-> usable on its own.
+> **Hyprland 0.57 or newer is required.** 0.57 replaced hyprlang with Lua, and
+> this repo now ships `hyprland.lua`. The old `.conf` files are gone. If you
+> are on an older Hyprland, use an earlier commit or the
+> [Lite edition](https://github.com/AoIA-Amoeba/Event-Horizon-Lite).
 
 **Requirements**
 
-- Arch Linux with Hyprland
-- `sudo` (or run the installer as root)
-- Python 3, only if you also want the settings app (Arch ships it)
+- Arch Linux with **Hyprland 0.57+**
+- Quickshell, Waybar, Kitty, Rofi, Dunst and Wlogout
+- Python 3 for the settings app (Arch ships it)
+- `sudo` only if you use the optional dependency step
 
-The installer checks for these packages and offers to install any that are
-missing with `pacman`:
-
-- `hyprland`
-- `quickshell`
-- `pipewire` (provides `wpctl`)
-- `networkmanager` (provides `nmcli`)
-- `upower`
-- `power-profiles-daemon` (provides `powerprofilesctl`)
-- `wf-recorder`
-- `libnotify` (provides `notify-send`)
-- `brightnessctl`
-- `curl`
-
-**Steps**
+**Full install**
 
 ```bash
 git clone https://github.com/AoIA-Amoeba/Event-Horizon.git
 cd Event-Horizon
+./install.sh          # copy configs, back up anything already there
+# or
+./install.sh --deps   # also install the Arch packages with pacman
+```
+
+`install.sh` copies `hypr/ waybar/ quickshell/ kitty/ rofi/ tofi/ dunst/
+wlogout/` into `${XDG_CONFIG_HOME:-~/.config}`, moving existing directories to
+`*.bak-<timestamp>` first. Afterwards:
+
+1. Edit `~/.config/hypr/monitors.lua` for your screen layout.
+2. Log out and back in — Hyprland reads the Lua config at startup.
+
+**Island only**
+
+The old island installer still works and now understands the Lua config:
+
+```bash
 ./install-dynamic-island.sh
 ```
 
-The script will:
+It copies `quickshell/island/shell.qml` and appends an
+`hl.on("hyprland.start", ...)` block to `~/.config/hypr/hyprland.lua` unless
+the island is already mentioned there.
 
-1. Detect missing packages and offer to install them with `pacman`. If
-   nothing is missing, it skips the prompt.
-2. Copy `quickshell/island/shell.qml` to
-   `~/.config/quickshell/island/shell.qml`.
-3. Add an `exec-once` line for the island to
-   `~/.config/hypr/hyprland.conf`, unless one is already present.
+**Settings app**
 
-Any existing `shell.qml` or `hyprland.conf` is backed up with a timestamp
-suffix before it is changed. If `hyprland.conf` does not exist, the island is
-still installed, but no startup line is added.
-
-Log out and back in, or start the island right away:
-
-```bash
-quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/island/shell.qml"
-```
-
-**Settings app (optional)**
-
-The installer does not copy the settings app. To install it yourself:
-
-```bash
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
-cp -r quickshell/settings "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings"
-```
-
-Then launch it:
+The full install includes it. Launch with `SUPER + comma`, or:
 
 ```bash
 quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings/shell.qml"
@@ -200,10 +179,46 @@ quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/s
 
 ## Keybindings
 
-The island can be controlled from Hyprland binds via Quickshell IPC, for
-example to open the launcher, show notifications, control audio or brightness,
-or hide the taskbar. These commands work in a terminal and can also be added
-to `hyprland.conf`:
+Every bind lives in `hypr/hyprland.lua` (core) and `hypr/rice.lua` (extras).
+The Settings app reads them directly from those files.
+
+| Keys | Action |
+|---|---|
+| `SUPER + Q` | Terminal |
+| `SUPER + V` / `SUPER + S` | Editor (`code` / `subl`) |
+| `SUPER + E` | File manager |
+| `SUPER + Y` / `SUPER + N` | Yazi / ncmpcpp |
+| `SUPER + ALT + H` / `SUPER + ALT + I` | btop / fastfetch |
+| `SUPER + SPACE` | Island launcher |
+| `SUPER + A` | Rofi app menu |
+| `SUPER + D` | Show desktop / restore |
+| `SUPER + C` | Close window |
+| `SUPER + W` / `SUPER + F` / `SUPER + P` | Float / fullscreen / pseudo |
+| `SUPER + H/J/K/L` | Focus left/down/up/right |
+| `SUPER + ALT + L` | Focus right (so `SUPER + L` stays lock) |
+| `SUPER + SHIFT + H/J/K/L` | Move window |
+| `SUPER + CTRL + H/J/K/L` | Resize window |
+| `SUPER + 1..0` | Switch workspace |
+| `SUPER + SHIFT + 1..0` | Move window to workspace |
+| `SUPER + TAB` / `SUPER + SHIFT + TAB` | Cycle windows |
+| `SUPER + L` | **Lock screen** |
+| `SUPER + ESCAPE` | Wlogout |
+| `SUPER + SHIFT + V` | Clipboard history |
+| `SUPER + SHIFT + P` | Colour picker to clipboard |
+| `SUPER + SHIFT + O` | OCR region to clipboard |
+| `SUPER + PERIOD` | Emoji picker (needs `rofimoji`) |
+| `SUPER + grave` | Terminal scratchpad |
+| `SUPER + SHIFT + grave` | btop scratchpad |
+| `SUPER + ALT + M` | Music scratchpad |
+| `SUPER + SHIFT + T` / `SUPER + SHIFT + N` / `SUPER + SHIFT + D` | Island tools / notifications / DND |
+| `SUPER + comma` | Settings app |
+| `Print` / `SHIFT + Print` | Screenshot to clipboard / annotate |
+| `CTRL + Print` / `ALT + Print` | Save screenshot |
+| `SUPER + ALT + Print` | Screenshot the island |
+| `F1` / `F2` / `F3` | Mute / volume down / volume up |
+
+The island can also be driven from any terminal or script through Quickshell
+IPC:
 
 ```bash
 ISLAND="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/island"
@@ -237,13 +252,19 @@ quickshell --path "$ISLAND" ipc call island toggleTaskbar
 
 | Path | Contents |
 |---|---|
+| `hypr/hyprland.lua` | Hyprland 0.57 Lua config: monitors, looks, binds, autostart |
+| `hypr/rice.lua` | Rice extras: borders, lid lock, OCR, scratchpads, island IPC |
+| `hypr/monitors.lua` | Optional per-output layout |
+| `hypr/hyprlock.conf` / `hypr/hypridle.conf` | Lock screen and idle behaviour |
+| `hypr/scripts/` | Clipboard, scratchpads, battery guard, OCR, wallpaper |
 | `quickshell/island/shell.qml` | The island UI and behavior |
 | `quickshell/settings/` | The Quickshell settings app and its backend |
-| `install-dynamic-island.sh` | Arch installer for the island and Hyprland startup |
-| `hypr/` | Hyprland settings and scripts |
+| `install.sh` | Full-rice installer (configs + optional pacman deps) |
+| `install-dynamic-island.sh` | Island-only installer, Lua-aware |
 | `waybar/` | Waybar modules and styling |
-| `kitty/` `rofi/` `dunst/` `wlogout/` | Terminal, launcher, notifications, logout menu |
+| `kitty/` `rofi/` `tofi/` `dunst/` `wlogout/` | Terminal, launcher, notifications, logout menu |
 | `cava/` `fastfetch/` `starship/` `ncmpcpp/` `mpd/` | Extra desktop and terminal configs |
+| `assets/screenshots/` | Gallery captures |
 
 ## Credits
 

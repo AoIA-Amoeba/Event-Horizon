@@ -1,73 +1,80 @@
-/* Rofi - Black Hole Rice */
+configuration {
+    modi: "drun,run,window";
+    font: "IosevkaTerm Nerd Font 12";
+    show-icons: true;
+    icon-theme: "Papirus";
+    terminal: "kitty";
+    drun-display-format: "{name}";
+    location: 0;
+    disable-history: false;
+    hide-scrollbar: true;
+    display-drun: "  Apps  ";
+    display-run: "  Run  ";
+    display-window: "  Window  ";
+}
 
 * {
-    bg: #0a0d1a;
-    bg-alt: rgba(10, 13, 26, 0.85);
-    fg: #dfe6f5;
-    fg-alt: #8a92a8;
-
-    accent: #8fc4ff;
-    accent-light: #cfe6ff;
-    ember: #ff8a4c;
-
+    bg: #1a1a2e;
+    bg-alt: #16213e;
+    fg: #e0e0e0;
+    fg-alt: #b48cff;
+    
     background-color: @bg;
     text-color: @fg;
 }
 
 window {
-    width: 800;
-    height: 500;
+    width: 45%;
+    height: 50%;
     border: 2px;
-    border-color: rgba(143, 196, 255, 0.3);
-    border-radius: 16px;
-    background-color: rgba(10, 13, 26, 0.9);
-    padding: 0;
+    border-color: @fg-alt;
+    border-radius: 12px;
+    background-color: @bg;
+    padding: 20px;
 }
 
 mainbox {
-    padding: 0;
-    spacing: 0;
+    background-color: transparent;
+    children: [inputbar, listview];
+    spacing: 15px;
 }
 
 inputbar {
-    padding: 16px 20px;
-    spacing: 12px;
-    background-color: rgba(10, 13, 26, 0.95);
-    border-radius: 14px 14px 0 0;
-    border-bottom: 1px solid rgba(143, 196, 255, 0.15);
+    background-color: @bg-alt;
+    border-radius: 8px;
+    padding: 10px 15px;
+    children: [prompt, entry];
+    spacing: 10px;
 }
 
 prompt {
-    font: "JetBrainsMono Nerd Font 14";
-    color: @accent;
     background-color: transparent;
+    text-color: @fg-alt;
+    font: "IosevkaTerm Nerd Font 14";
 }
 
 entry {
-    font: "JetBrainsMono Nerd Font 12";
-    color: @fg;
-    background-color: rgba(143, 196, 255, 0.08);
-    border-radius: 8px;
-    padding: 8px 12px;
+    background-color: transparent;
+    text-color: @fg;
     placeholder: "Search...";
-    placeholder-color: @fg-alt;
+    placeholder-color: #666;
+    cursor: text;
 }
 
 listview {
-    padding: 12px 16px;
-    spacing: 4px;
     background-color: transparent;
     columns: 1;
     lines: 8;
+    spacing: 5px;
     fixed-height: false;
     dynamic: true;
 }
 
 element {
-    padding: 8px 12px;
-    spacing: 12px;
-    border-radius: 8px;
     background-color: transparent;
+    padding: 8px 12px;
+    border-radius: 6px;
+    spacing: 10px;
 }
 
 element-icon {
@@ -76,53 +83,20 @@ element-icon {
 }
 
 element-text {
-    font: "JetBrainsMono Nerd Font 12";
-    color: @fg;
     background-color: transparent;
+    text-color: @fg;
     vertical-align: 0.5;
 }
 
-element normal.normal {
-    background-color: transparent;
+element selected {
+    background-color: @fg-alt;
+    text-color: @bg;
 }
 
-element selected.normal {
-    background-color: rgba(143, 196, 255, 0.2);
-    text-color: @accent-light;
+element selected .element-text {
+    text-color: @bg;
 }
 
-element selected.active {
-    background-color: rgba(143, 196, 255, 0.3);
-    text-color: @accent-light;
-}
-
-mode-switcher {
-    spacing: 8px;
-    padding: 12px 16px;
-    background-color: rgba(10, 13, 26, 0.95);
-    border-radius: 0 0 14px 14px;
-    border-top: 1px solid rgba(143, 196, 255, 0.15);
-}
-
-button {
-    padding: 8px 16px;
-    border-radius: 8px;
-    background-color: transparent;
-    text-color: @fg-alt;
-    font: "JetBrainsMono Nerd Font 11";
-}
-
-button selected {
-    background-color: rgba(143, 196, 255, 0.25);
-    text-color: @accent;
-}
-
-message {
-    background-color: transparent;
-    padding: 8px;
-}
-
-textbox {
-    color: @fg-alt;
-    font: "JetBrainsMono Nerd Font 10";
+element selected .element-icon {
+    text-color: @bg;
 }
