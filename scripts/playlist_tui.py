@@ -86,6 +86,7 @@ def run_tui(stdscr, tracks):
     current_track = None
     player = None
     paused = False
+    repeat_track = False
     exit_handled = False
     filter_text = ""
     filter_input = ""
@@ -171,9 +172,12 @@ def run_tui(stdscr, tracks):
             if player and not paused and player.poll() is not None and not exit_handled:
                 exit_handled = True
                 if player.returncode == 0 and current_track is not None:
-                    following = next_track_index(current_track, len(tracks))
-                    if following is not None:
-                        play(following)
+                    if repeat_track:
+                        play(current_track)
+                    else:
+                        following = next_track_index(current_track, len(tracks))
+                        if following is not None:
+                            play(following)
                 elif player.returncode:
                     message = f"mpv exited with status {player.returncode}"
 
@@ -208,7 +212,15 @@ def run_tui(stdscr, tracks):
             elif current_track is not None and not message:
                 playback_state = "FINISHED"
             now_playing = tracks[current_track].name if current_track is not None else "Nothing playing"
-            _add_text(stdscr, 3, 0, f"{playback_state}  ·  {now_playing}", width, accent_attr | curses.A_BOLD)
+            repeat_label = "  ·  REPEAT TRACK" if repeat_track else ""
+            _add_text(
+                stdscr,
+                3,
+                0,
+                f"{playback_state}{repeat_label}  ·  {now_playing}",
+                width,
+                accent_attr | curses.A_BOLD,
+            )
             stdscr.addnstr(4, 0, "─" * (width - 1), width - 1, curses.A_DIM)
 
             count_label = f"{len(visible)} TRACKS"
@@ -242,7 +254,7 @@ def run_tui(stdscr, tracks):
                 controls = f"FILTER > {filter_input}  Enter apply  Esc cancel"
                 _set_cursor_visibility(True)
             else:
-                controls = "↑/↓ move  Enter play  Space pause  n/p skip  / filter  c clear  q quit"
+                controls = "↑/↓ move  Enter play  Space pause  n/p skip  / filter  c clear  r repeat  q quit"
                 _set_cursor_visibility(False)
             _add_text(stdscr, height - 2, 0, controls, width, curses.A_DIM)
             _add_text(stdscr, height - 1, 0, message, width, curses.A_BOLD if message else 0)
@@ -300,6 +312,9 @@ def run_tui(stdscr, tracks):
                 skip_track(1)
             elif key == ord("p"):
                 skip_track(-1)
+            elif key == ord("r"):
+                repeat_track = not repeat_track
+                message = f"Repeat current track: {'on' if repeat_track else 'off'}"
     finally:
         stop_player()
 

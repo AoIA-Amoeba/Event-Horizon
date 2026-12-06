@@ -144,6 +144,25 @@ class PlaylistTuiTests(unittest.TestCase):
 
         self.assertEqual(popen.call_args_list[1].args[0][-1], "B.mp3")
 
+    def test_repeat_track_restarts_current_track_when_enabled(self):
+        first_player = FakePlayer()
+        second_player = FakePlayer()
+        screen = FakeScreen(
+            [10, ord("r"), ord("q")],
+            on_key=lambda key: first_player.complete() if key == ord("r") else None,
+        )
+        with patch("scripts.playlist_tui.curses.has_colors", return_value=False), patch(
+            "scripts.playlist_tui.curses.curs_set"
+        ), patch(
+            "scripts.playlist_tui.subprocess.Popen",
+            side_effect=[first_player, second_player],
+        ) as popen:
+            run_tui(screen, [Path("A.mp3")])
+
+        self.assertEqual(popen.call_count, 2)
+        self.assertEqual(popen.call_args_list[1].args[0][-1], "A.mp3")
+        self.assertTrue(any("REPEAT TRACK" in line for line in screen.lines))
+
     def test_track_completion_is_polled_while_filter_is_open(self):
         first_player = FakePlayer()
         second_player = FakePlayer()

@@ -191,8 +191,8 @@ python3 scripts/playlist_tui.py ~/Music
 
 The folder argument is optional and defaults to `~/Music`. Supported formats
 are MP3, M4A, FLAC, OGG, OPUS and WAV. Use ↑/↓ or `j`/`k` to select, Enter to
-play, Space to pause, `n`/`p` to skip, `/` to filter by track name, `c` to clear
-the filter, and `q` to quit.
+play, Space to pause, `n`/`p` to skip, `r` to toggle repeat for the current
+track, `/` to filter by track name, `c` to clear the filter, and `q` to quit.
 
 ## Keybindings
 
