@@ -139,41 +139,63 @@ keybinding, startup apps, system information and the About page.
 **Requirements**
 
 - Arch Linux with Hyprland
-- Quickshell and PipeWire
-- NetworkManager and UPower
-- `curl`, `power-profiles-daemon`, `wf-recorder`, `libnotify`,
-  `brightnessctl`
+- `sudo` (or run the installer as root)
+- Python 3, only if you also want the settings app (Arch ships it)
 
-The installer offers to install anything missing with `pacman`.
+The installer checks for these packages and offers to install any that are
+missing with `pacman`:
+
+- `hyprland`
+- `quickshell`
+- `pipewire` (provides `wpctl`)
+- `networkmanager` (provides `nmcli`)
+- `upower`
+- `power-profiles-daemon` (provides `powerprofilesctl`)
+- `wf-recorder`
+- `libnotify` (provides `notify-send`)
+- `brightnessctl`
+- `curl`
 
 **Steps**
 
 ```bash
-git clone <your-repository-url> event-horizon
-cd event-horizon
+git clone https://github.com/AoIA-Amoeba/Event-Horizon.git
+cd Event-Horizon
 ./install-dynamic-island.sh
 ```
 
 The script will:
 
-1. Offer to install missing packages.
-2. Copy the config to `~/.config/quickshell/island/`.
-3. Add a startup line to your Hyprland config if one is not already there.
+1. Detect missing packages and offer to install them with `pacman`. If
+   nothing is missing, it skips the prompt.
+2. Copy `quickshell/island/shell.qml` to
+   `~/.config/quickshell/island/shell.qml`.
+3. Add an `exec-once` line for the island to
+   `~/.config/hypr/hyprland.conf`, unless one is already present.
 
-Existing island config and Hyprland startup files are backed up with a
-timestamp before anything is changed.
+Any existing `shell.qml` or `hyprland.conf` is backed up with a timestamp
+suffix before it is changed. If `hyprland.conf` does not exist, the island is
+still installed, but no startup line is added.
 
-The settings app is not installed by the script. To try it, copy
-`quickshell/settings/` to `~/.config/quickshell/settings/` and run:
-
-```bash
-quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings/shell.qml"
-```
-
-Log out and back in, or start it right away:
+Log out and back in, or start the island right away:
 
 ```bash
 quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/island/shell.qml"
+```
+
+**Settings app (optional)**
+
+The installer does not copy the settings app. To install it yourself:
+
+```bash
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+cp -r quickshell/settings "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings"
+```
+
+Then launch it:
+
+```bash
+quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/settings/shell.qml"
 ```
 
 ## Keybindings
@@ -181,7 +203,7 @@ quickshell --no-duplicate --path "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/i
 The island can be controlled from Hyprland binds via Quickshell IPC, for
 example to open the launcher, show notifications, control audio or brightness,
 or hide the taskbar. These commands work in a terminal and can also be added
-to `hyprland.lua`:
+to `hyprland.conf`:
 
 ```bash
 ISLAND="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/island"

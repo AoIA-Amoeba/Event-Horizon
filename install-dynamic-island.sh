@@ -27,7 +27,7 @@ BACKUP_SUFFIX="$(date +%Y%m%d-%H%M%S)"
 
 # These are the external commands/services used by the island. Quickshell,
 # Hyprland, PipeWire, NetworkManager, and UPower provide its shell integrations.
-PACKAGES=(hyprland quickshell curl networkmanager power-profiles-daemon wf-recorder libnotify upower pipewire)
+PACKAGES=(hyprland quickshell curl networkmanager power-profiles-daemon wf-recorder libnotify upower pipewire brightnessctl)
 
 if ! command -v pacman >/dev/null 2>&1; then
     printf 'This installer targets Arch Linux and needs pacman. Install these packages manually: %s\n' "${PACKAGES[*]}" >&2
